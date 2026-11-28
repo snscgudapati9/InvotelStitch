@@ -91,7 +91,7 @@
     const supabase = createClient("https://oirbxzjgsnbnzociqzqq.supabase.co","sb_publishable_vv7BpWcPWjyfvITf9oJRFw_MGel_5B4",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     const OWNER = "saichandgudapati@gmail.com";
     const $ = (id) => document.getElementById(id);
-    let items=[], cart=new Map(), departments=[], selectedDepartment="Kitchen", readySeen=null;
+    let items=[], cart=new Map(), departments=[], selectedDepartment="Kitchen", readySeen=null, assignedDepartmentId=null, currentRole="";
     function showMessage(message){$("message").textContent=message;$("message").classList.remove("hidden");}
     function hideMessage(){$("message").classList.add("hidden");}
     function money(v){return new Intl.NumberFormat("en-IN",{maximumFractionDigits:2}).format(v||0);}
@@ -120,7 +120,7 @@
       hideMessage();$("catalogue").innerHTML='<div class="loading">Refreshing live Item Master…</div>';
       const {data:deptRows,error:deptLoadError}=await supabase.from("departments").select("id,department_name").eq("active_status","ACTIVE").order("department_name");
       if(deptLoadError){showMessage("Could not load departments: "+deptLoadError.message);return;}
-      departments=deptRows||[];$("department").innerHTML=departments.map(d=>'<option value="'+escapeHtml(d.department_name)+'">'+escapeHtml(d.department_name)+'</option>').join("");$("department").value=selectedDepartment;
+      departments=(deptRows||[]).filter(d=>!assignedDepartmentId||d.id===assignedDepartmentId);if(!departments.some(d=>d.department_name===selectedDepartment)&&departments.length)selectedDepartment=departments[0].department_name;$("department").innerHTML=departments.map(d=>'<option value="'+escapeHtml(d.department_name)+'">'+escapeHtml(d.department_name)+'</option>').join("");$("department").value=selectedDepartment;
       const {data,error}=await supabase.from("items").select("id,item_code,item_name,department,category,unit,active_status").eq("active_status","ACTIVE").ilike("department",selectedDepartment).order("category").order("item_name").limit(1000);
       if(error){showMessage("Could not load Item Master: "+error.message);$("catalogue").innerHTML='<div class="empty">Catalogue unavailable. Check your account access.</div>';return;}
       items=data||[];
@@ -130,11 +130,20 @@
       render();await loadReadyIndents();
     }
     async function openSession(session){
-      if(!session){$("auth").classList.remove("hidden");$("app").classList.add("hidden");return;}
-      if((session.user.email||"").toLowerCase()!==OWNER){await supabase.auth.signOut();$("authMessage").textContent="This first build is restricted to the approved owner account. Department staff accounts are not configured yet.";$("authMessage").classList.remove("hidden");$("auth").classList.remove("hidden");return;}
-      $("auth").classList.add("hidden");$("app").classList.remove("hidden");await loadItems();
+      if(!session){assignedDepartmentId=null;currentRole="";$("auth").classList.remove("hidden");$("app").classList.add("hidden");return;}
+      const email=(session.user.email||"").toLowerCase();
+      if(email===OWNER){currentRole="OWNER";assignedDepartmentId=null;}
+      else{
+        const {data:roles,error}=await supabase.from("app_user_roles").select("app_role,department_id,is_active").eq("user_email",email).eq("is_active",true).eq("app_role","DEPARTMENT_USER").not("department_id","is",null).limit(2);
+        if(error||!roles||roles.length!==1){await supabase.auth.signOut();$("authMessage").textContent="An active Department User assignment for exactly one department is required. Contact the owner.";$("authMessage").classList.remove("hidden");$("auth").classList.remove("hidden");return;}
+        currentRole="DEPARTMENT_USER";assignedDepartmentId=roles[0].department_id;
+        const {data:dept,error:deptError}=await supabase.from("departments").select("department_name").eq("id",assignedDepartmentId).eq("active_status","ACTIVE").single();
+        if(deptError||!dept){await supabase.auth.signOut();$("authMessage").textContent="Your assigned department is inactive or unavailable.";$("authMessage").classList.remove("hidden");$("auth").classList.remove("hidden");return;}
+        selectedDepartment=dept.department_name;
+      }
+      $("auth").classList.add("hidden");$("app").classList.remove("hidden");$("department").disabled=currentRole==="DEPARTMENT_USER";await loadItems();
     }
-    $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const email=$("email").value.trim().toLowerCase();if(email!==OWNER){$("authMessage").textContent="Only the approved owner account can sign in in this first build.";$("authMessage").classList.remove("hidden");return;}const {error}=await supabase.auth.signInWithOtp({email:OWNER,options:{shouldCreateUser:false,emailRedirectTo:location.href}});$("authMessage").textContent=error?error.message:"Secure sign-in link sent. Open it on this device.";$("authMessage").classList.remove("hidden");});
+    $("loginForm").addEventListener("submit",async e=>{e.preventDefault();const email=$("email").value.trim().toLowerCase();if(!email){return;}const {error}=await supabase.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.href}});$("authMessage").textContent=error?error.message:"Secure sign-in link sent. Open it on this device.";$("authMessage").classList.remove("hidden");});
     $("signOut").addEventListener("click",async()=>{await supabase.auth.signOut();cart.clear();await openSession(null);});
     $("refresh").addEventListener("click",loadItems);
     $("search").addEventListener("input",render);$("category").addEventListener("change",render);$("requester").addEventListener("input",render);
