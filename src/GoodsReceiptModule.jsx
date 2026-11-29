@@ -10,7 +10,7 @@ function localDateTimeValue(date = new Date()) {
   const offset = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - offset).toISOString().slice(0,16);
 }
-const blankHeader = () => ({ vendor_id: "", invoice_number: "", invoice_date: today, received_at: localDateTimeValue(), invoice_total: "", due_date: "", payment_reminder_date: "", notes: "" });
+const blankHeader = () => ({ vendor_id: "", purchase_order_id: "", invoice_number: "", invoice_date: today, received_at: localDateTimeValue(), invoice_total: "", due_date: "", payment_reminder_date: "", notes: "" });
 
 export default function GoodsReceiptModule() {
   const [email,setEmail] = useState("");
@@ -30,24 +30,44 @@ export default function GoodsReceiptModule() {
     const signedEmail = (auth?.user?.email || "").toLowerCase();
     setEmail(signedEmail);
     if(authError || signedEmail !== OWNER_EMAIL) { setLoading(false); return; }
-    const [v,i,g] = await Promise.all([
+    const [v,i,g,po] = await Promise.all([
       supabase.from("vendors").select("id,vendor_code,vendor_name,active_status").eq("active_status","ACTIVE").order("vendor_name"),
       supabase.from("items").select("id,item_code,item_name,unit,active_status,track_expiry").eq("active_status","ACTIVE").order("item_name"),
-      supabase.from("goods_receipts").select("id,grn_number,vendor_id,received_at,invoice_number,invoice_date,invoice_total,status,due_date,payment_reminder_date,vendors(vendor_name),vendor_payments(amount),goods_receipt_lines(id,item_id,base_qty,base_uom,unit_cost_inc_tax,items(item_name))").order("created_at",{ascending:false}).limit(100)
+      supabase.from("goods_receipts").select("id,grn_number,vendor_id,purchase_order_id,received_at,invoice_number,invoice_date,invoice_total,status,due_date,payment_reminder_date,vendors(vendor_name),purchase_orders(po_number),vendor_payments(amount),goods_receipt_lines(id,item_id,base_qty,base_uom,unit_cost_inc_tax,items(item_name))").order("created_at",{ascending:false}).limit(100),
+      supabase.from("purchase_orders").select("id,po_number,vendor_id,status,vendors(vendor_name),purchase_order_lines(id,item_id,ordered_qty,received_qty,purchase_uom,unit_price,gst_rate,gst_treatment,items(item_name,unit))").in("status",["APPROVED","PARTIALLY_RECEIVED"]).order("created_at",{ascending:false})
     ]);
-    const err = v.error || i.error || g.error;
+    const err = v.error || i.error || g.error || po.error;
     if(err) setMessage("Goods Receipt data load failed: "+err.message);
-    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); }
+    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); setPurchaseOrders(po.data||[]); }
     setLoading(false);
   }
   useEffect(()=>{load();},[]);
 
   const computedTotal = useMemo(()=>lines.reduce((s,l)=>s+(Number(l.base_qty||0)*Number(l.unit_cost_inc_tax||0)),0),[lines]);
   function setHeaderValue(key,value){setHeader(current=>({...current,[key]:value}));}
+  function selectPurchaseOrder(id){
+    const po=purchaseOrders.find(x=>x.id===id);
+    setHeader(current=>({...current,purchase_order_id:id,vendor_id:po?.vendor_id||""}));
+    setLines([]);
+    setSelectedItem("");
+  }
   function addLine(){
-    const item=items.find(x=>x.id===selectedItem);
-    if(!item){setMessage("Select an inventory item first.");return;}
-    setLines(current=>[...current,{key:crypto.randomUUID(),item_id:item.id,item_name:item.item_name,received_qty:"1",purchase_uom:item.unit,base_qty:"1",base_uom:item.unit,unit_cost_ex_tax:"0",gst_rate:"5",gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:"0",expiry_date:"",batch_number:""}]);
+    if(header.purchase_order_id){
+      const po=purchaseOrders.find(x=>x.id===header.purchase_order_id);
+      const poLine=po?.purchase_order_lines?.find(x=>x.id===selectedItem);
+      if(!poLine){setMessage("Select an open PO line first.");return;}
+      const item=items.find(x=>x.id===poLine.item_id);
+      if(!item){setMessage("PO item is no longer active in inventory.");return;}
+      const remaining=Number(poLine.ordered_qty)-Number(poLine.received_qty||0);
+      const price=Number(poLine.unit_price||0),rate=Number(poLine.gst_rate||0);
+      const ex=poLine.gst_treatment==="INCLUSIVE"?(rate?price/(1+rate/100):price):price;
+      const inc=poLine.gst_treatment==="EXCLUSIVE"?price*(1+rate/100):price;
+      setLines(current=>[...current,{key:crypto.randomUUID(),purchase_order_line_id:poLine.id,item_id:item.id,item_name:item.item_name,received_qty:String(remaining),purchase_uom:poLine.purchase_uom,base_qty:String(remaining),base_uom:item.unit,unit_cost_ex_tax:ex.toFixed(4),gst_rate:String(rate),gst_treatment:poLine.gst_treatment,unit_cost_inc_tax:inc.toFixed(4),expiry_date:"",batch_number:"",open_qty:remaining}]);
+    }else{
+      const item=items.find(x=>x.id===selectedItem);
+      if(!item){setMessage("Select an inventory item first.");return;}
+      setLines(current=>[...current,{key:crypto.randomUUID(),purchase_order_line_id:null,item_id:item.id,item_name:item.item_name,received_qty:"1",purchase_uom:item.unit,base_qty:"1",base_uom:item.unit,unit_cost_ex_tax:"0",gst_rate:"5",gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:"0",expiry_date:"",batch_number:""}]);
+    }
     setSelectedItem("");
   }
   function updateLine(key,field,value){
@@ -87,7 +107,8 @@ export default function GoodsReceiptModule() {
     <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
       <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
-        <label style={{fontSize:11,color:"#5C554E"}}>Supplier<select value={header.vendor_id} onChange={e=>setHeaderValue("vendor_id",e.target.value)} style={{...input,marginTop:4}}><option value="">Select supplier</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.vendor_name}{v.vendor_code?" · "+v.vendor_code:""}</option>)}</select></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Link approved PO (optional)<select value={header.purchase_order_id} onChange={e=>{setHeaderValue("purchase_order_id",e.target.value);if(!e.target.value){setHeaderValue("vendor_id","");setLines([]);}}} style={{...input,marginTop:4}}><option value="">Manual GRN · no PO</option>{purchaseOrders.map(po=><option key={po.id} value={po.id}>{po.po_number} · {po.vendors?.vendor_name} · {po.status}</option>)}</select></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Supplier<select disabled={!!header.purchase_order_id} value={header.vendor_id} onChange={e=>setHeaderValue("vendor_id",e.target.value)} style={{...input,marginTop:4}}><option value="">Select supplier</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.vendor_name}{v.vendor_code?" · "+v.vendor_code:""}</option>)}</select></label>
         <label style={{fontSize:11,color:"#5C554E"}}>Supplier invoice no.<input value={header.invoice_number} onChange={e=>setHeaderValue("invoice_number",e.target.value)} style={{...input,marginTop:4}} placeholder="Invoice number"/></label>
         <label style={{fontSize:11,color:"#5C554E"}}>Invoice date<input type="date" value={header.invoice_date} onChange={e=>setHeaderValue("invoice_date",e.target.value)} style={{...input,marginTop:4}}/></label>
         <label style={{fontSize:11,color:"#5C554E"}}>Received date<input type="datetime-local" value={header.received_at} onChange={e=>setHeaderValue("received_at",e.target.value)} style={{...input,marginTop:4}}/></label>
@@ -97,7 +118,7 @@ export default function GoodsReceiptModule() {
       </div>
       <label style={{fontSize:11,color:"#5C554E"}}>Notes<textarea value={header.notes} onChange={e=>setHeaderValue("notes",e.target.value)} rows={2} style={{...input,marginTop:4,resize:"vertical"}} placeholder="Delivery condition, invoice notes…"/></label>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-        <select value={selectedItem} onChange={e=>setSelectedItem(e.target.value)} style={{...input,flex:"1 1 230px"}}><option value="">Choose inventory item to add</option>{items.map(i=><option key={i.id} value={i.id}>{i.item_name} · {i.unit}</option>)}</select>
+        <select value={selectedItem} onChange={e=>setSelectedItem(e.target.value)} style={{...input,flex:"1 1 230px"}}><option value="">{header.purchase_order_id?"Choose open PO line":"Choose inventory item to add"}</option>{header.purchase_order_id?(purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines||[]).filter(l=>Number(l.ordered_qty)>Number(l.received_qty||0)).map(l=><option key={l.id} value={l.id}>{l.items?.item_name||"Item"} · open {Number(l.ordered_qty)-Number(l.received_qty||0)} {l.purchase_uom}</option>):items.map(i=><option key={i.id} value={i.id}>{i.item_name} · {i.unit}</option>)}</select>
         <button onClick={addLine} style={{...btn,background:"#9C3B2E",color:"#fff",display:"inline-flex",gap:5,alignItems:"center"}}><Plus size={13}/>Add line</button>
       </div>
       {lines.map((l,index)=><div key={l.key} style={{border:"1px solid #EEE6DA",borderRadius:7,padding:10,display:"grid",gap:8}}>
@@ -108,7 +129,7 @@ export default function GoodsReceiptModule() {
         </div>
       </div>)}
       {lines.length>0&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",background:"#F1EAE0",padding:10,borderRadius:6}}>
-        <div style={{fontSize:12,color:"#5C554E"}}>Calculated line total: <b>₹{computedTotal.toFixed(2)}</b></div>
+        <div style={{fontSize:12,color:"#5C554E"}}>Calculated line total: <b>₹{computedTotal.toFixed(2)}</b>{header.purchase_order_id&&<span> · Linked PO quantity is checked again at posting</span>}</div>
         <button onClick={applyHeaderTotal} style={{...btn,background:"#fff",color:"#262220"}}>Use as invoice total</button>
       </div>}
       <div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy==="save"||!lines.length} onClick={saveDraft} style={{...btn,background:"#5C7A5C",color:"#fff"}}>{busy==="save"?"Saving…":"Save Goods Receipt Draft"}</button></div>
@@ -125,7 +146,7 @@ export default function GoodsReceiptModule() {
           <div>Balance<br/><b style={{color:balance>0?"#9C3B2E":"#426342"}}>₹{balance.toFixed(2)}</b></div>
           <div>Due date<br/><b style={{color:"#262220"}}>{r.due_date||"—"}</b></div>
         </div>
-        <div style={{fontSize:11,color:"#5C554E"}}>{(r.goods_receipt_lines||[]).length} lines · {(r.goods_receipt_lines||[]).map(l=>l.items?.item_name||"Item").join(", ")}</div>
+        <div style={{fontSize:11,color:"#5C554E"}}>{r.purchase_orders?.po_number&&<b>{r.purchase_orders.po_number} · </b>}{(r.goods_receipt_lines||[]).length} lines · {(r.goods_receipt_lines||[]).map(l=>l.items?.item_name||"Item").join(", ")}</div>
         {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
       </article>;
     })}
