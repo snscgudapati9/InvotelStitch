@@ -62,8 +62,13 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], onApply }) {
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState(null);
   const [error,setError]=useState("");
-  const canApply=!!result && (!!result.vendor_id || !!result.invoice_number || result.lines.length>0);
   const matchedCount=useMemo(()=>result?.lines?.length||0,[result]);
+  const reviewTotal=useMemo(()=>result?.lines?.reduce((sum,line)=>sum+(Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(1+(Number(line.gst_rate)||0)/100),0)||0,[result]);
+  const canApply=!!result && !!result.vendor_id && !!result.invoice_number.trim() && Number(result.invoice_total)>0 && result.lines.length>0 && result.lines.every(line=>line.item_id && Number(line.quantity)>0 && Number(line.unit_rate)>=0 && Number(line.gst_rate)>=0);
+  function updateResult(key,value){setResult(current=>({...current,[key]:value}));}
+  function updateLine(index,key,value){setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,[key]:value}:line)}));}
+  function chooseLineItem(index,itemId){const item=items.find(x=>x.id===itemId);if(!item)return;setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,item_id:item.id,item_name:item.item_name,unit:item.unit}:line)}));}
+  function addLine(){const item=items[0];if(!item)return;setResult(current=>({...current,lines:[...current.lines,{item_id:item.id,item_name:item.item_name,unit:item.unit,quantity:1,unit_rate:0,gst_rate:0,confidence:1}]}));}
   function chooseFile(next){
     setFile(next||null);setResult(null);setError("");
     if(preview) URL.revokeObjectURL(preview);
