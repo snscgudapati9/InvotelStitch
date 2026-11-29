@@ -82,12 +82,12 @@ export default function POSMenuStagingPreview({ currentRole }) {
   }), [rows, query, filter]);
 
   if (currentRole !== "Owner") {
-    return <section style={card}><h2 style={{ margin: 0, color: "#262220" }}>POS Menu Staging</h2><p style={{ color: "#9C3B2E", fontSize: 13 }}>Owner access required. This preview is restricted to the Owner role.</p></section>;
+    return <section style={card}><h2 style={{ margin: 0, color: "#262220" }}>POS Menu Staging</h2><p style={{ color: "#9C3B2E", fontSize: 13 }}>Owner role required in the current app session. This is a client-side visibility check, not a security boundary.</p></section>;
   }
 
   return <div style={{ display: "grid", gap: 14 }}>
     <section style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-      <div><div style={{ color: "#9C3B2E", fontSize: 10, letterSpacing: 1.5, fontWeight: 800 }}>OWNER ONLY · READ-ONLY PREVIEW</div><h2 style={{ margin: "5px 0", color: "#262220", fontSize: 22 }}>POS Menu Staging Review</h2><div style={small}>Local CSV preview only. No database import, approval or activation occurs here.</div></div>
+      <div><div style={{ color: "#9C3B2E", fontSize: 10, letterSpacing: 1.5, fontWeight: 800 }}>OWNER ONLY · READ-ONLY PREVIEW</div><h2 style={{ margin: "5px 0", color: "#262220", fontSize: 22 }}>POS Menu Staging Review</h2><div style={small}>Local CSV preview only. Current app role selection is client-side; secure Owner authorization must be enforced server-side before any future write workflow. No database import, approval or activation occurs here.</div></div>
       <label style={{ ...btn, background: "#9C3B2E", color: "#fff" }}>Select staging CSV<input type="file" accept=".csv,text/csv" onChange={e => readFile(e.target.files?.[0])} style={{ display: "none" }} /></label>
     </section>
     {error && <div role="alert" style={{ ...card, color: "#9C3B2E" }}>{error}</div>}
