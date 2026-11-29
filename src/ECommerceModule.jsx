@@ -43,7 +43,7 @@ export default function ECommerceModule() {
           setLoading(false);
           return;
         }
-        allowed = roleRow?.app_role === "STORE_MANAGER";
+        allowed = roleRow?.app_role === "STORE_MANAGER" || roleRow?.app_role === "DEPARTMENT_USER";
       }
       if (!allowed) {
         if (alive) setMessage("Catalogue access is currently limited to Owner and Store Manager accounts. Department staff access requires secured indent permissions.");
