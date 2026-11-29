@@ -141,7 +141,7 @@ export default function GoodsReceiptModule() {
       <button onClick={load} style={{...btn,background:"#F1EAE0",color:"#262220",display:"inline-flex",gap:6,alignItems:"center"}}><RefreshCw size={13}/>Refresh</button>
     </div>
     {message&&<div role="status" style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:12}}>{message}</div>}
-    <InvoicePhotoCapture vendors={vendors} items={items} onApply={applyExtractedInvoice}/>
+    <InvoicePhotoCapture vendors={vendors} items={items} receipts={receipts} onApply={applyExtractedInvoice}/>
     <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
       <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
