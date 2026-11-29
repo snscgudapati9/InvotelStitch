@@ -17,6 +17,10 @@ export default function ECommerceModule() {
   const [category, setCategory] = useState("All Categories");
   const [cart, setCart] = useState({});
   const [refreshing, setRefreshing] = useState(false);
+  const [departmentId, setDepartmentId] = useState(null);
+  const [departmentUser, setDepartmentUser] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data, error }) => {
@@ -35,15 +39,18 @@ export default function ECommerceModule() {
       setMessage("");
       const signedEmail = (session.user?.email || "").toLowerCase();
       let allowed = signedEmail === OWNER_EMAIL;
+      let isDepartmentUser = false;
       if (!allowed) {
         const { data: roleRow, error: roleError } = await supabase.from("app_user_roles")
-          .select("app_role,is_active").eq("user_email", signedEmail).eq("is_active", true).maybeSingle();
+          .select("app_role,department_id,is_active").eq("user_email", signedEmail).eq("is_active", true).maybeSingle();
         if (roleError) {
           if (alive) setMessage("Role verification failed: " + roleError.message);
           setLoading(false);
           return;
         }
         allowed = roleRow?.app_role === "STORE_MANAGER" || roleRow?.app_role === "DEPARTMENT_USER";
+        isDepartmentUser = roleRow?.app_role === "DEPARTMENT_USER";
+        if (isDepartmentUser) setDepartmentId(roleRow?.department_id || null);
       }
       if (!allowed) {
         if (alive) setMessage("Catalogue access is currently limited to Owner and Store Manager accounts. Department staff access requires secured indent permissions.");
@@ -51,12 +58,18 @@ export default function ECommerceModule() {
         setLoading(false);
         return;
       }
-      const { data, error } = await supabase.from("items")
-        .select("id,item_code,item_name,department,category,unit,reorder_level,active_status")
-        .eq("active_status", "ACTIVE").order("department").order("item_name");
+      const result = isDepartmentUser
+        ? await supabase.rpc("get_department_catalogue")
+        : await supabase.from("items").select("id,item_code,item_name,department,category,unit,reorder_level,active_status").eq("active_status", "ACTIVE").order("department").order("item_name");
       if (!alive) return;
-      if (error) setMessage("Catalogue load failed: " + error.message);
-      else setItems(data || []);
+      if (result.error) setMessage("Catalogue load failed: " + result.error.message);
+      else setItems(result.data || []);
+      if (isDepartmentUser && !departmentId) {
+        const dept = await supabase.rpc("get_my_department_id");
+        if (dept.error || !dept.data) setMessage("Your account has no active department assignment. Ask the Owner to assign one.");
+        else setDepartmentId(dept.data);
+      }
+      setDepartmentUser(isDepartmentUser);
       setLoading(false);
     }
     loadCatalogue();
