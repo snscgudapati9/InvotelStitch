@@ -78,7 +78,14 @@ export default function GoodsReceiptModule() {
     setSelectedItem("");
   }
   function updateLine(key,field,value){
-    setLines(current=>current.map(l=>l.key===key?{...l,[field]:value}:l));
+    setLines(current=>current.map(l=>{
+      if(l.key!==key)return l;
+      if(field==="received_qty"&&l.purchase_order_line_id){
+        const oldQty=Number(l.received_qty),factor=oldQty>0?Number(l.base_qty)/oldQty:0;
+        return {...l,[field]:value,...(factor>0?{base_qty:String(Number(value)*factor)}:{})};
+      }
+      return {...l,[field]:value};
+    }));
   }
   function removeLine(key){setLines(current=>current.filter(l=>l.key!==key));}
   function applyHeaderTotal(){setHeaderValue("invoice_total",computedTotal.toFixed(2));}
@@ -147,7 +154,7 @@ export default function GoodsReceiptModule() {
       {lines.map((l,index)=><div key={l.key} style={{border:"1px solid #EEE6DA",borderRadius:7,padding:10,display:"grid",gap:8}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b style={{fontSize:12,color:"#262220"}}>{index+1}. {l.item_name}</b><button onClick={()=>removeLine(l.key)} style={{...btn,background:"#F7E9E5",color:"#9C3B2E",padding:6}}><Trash2 size={13}/></button></div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:7}}>
-          {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input disabled={!!l.purchase_order_line_id&&key.includes("cost")} type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3,opacity:!!l.purchase_order_line_id&&key.includes("cost")?0.65:1}}/></label>)}
+          {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input disabled={!!l.purchase_order_line_id&&key.includes("cost")} type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} max={key==="received_qty"&&l.open_qty?l.open_qty:undefined} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3,opacity:!!l.purchase_order_line_id&&key.includes("cost")?0.65:1}}/></label>)}
           <label style={{fontSize:10,color:"#81766A"}}>GST treatment<select value={l.gst_treatment} onChange={e=>updateLine(l.key,"gst_treatment",e.target.value)} style={{...input,marginTop:3}}>{["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].map(x=><option key={x}>{x}</option>)}</select></label>
         </div>
       </div>)}
