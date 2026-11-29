@@ -1,4 +1,5 @@
 import ItemMasterCloud from "./ItemMasterCloud.jsx";
+import ECommerceModule from "./ECommerceModule.jsx";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -8,7 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from "recharts";
 import {
-  Package, TruckIcon, Warehouse, ChefHat, AlertTriangle, TrendingUp,
+  Package, TruckIcon, Warehouse, ChefHat, AlertTriangle, TrendingUp, ShoppingBag,
   Wallet, Mail, LayoutDashboard, Plus, Trash2, Pencil, X, Check,
   ChevronDown, Settings as SettingsIcon, GlassWater, Martini, UtensilsCrossed, ClipboardList, Menu, Repeat, Printer, Bell
 } from "lucide-react";
@@ -694,6 +695,7 @@ function IconBtn({ onClick, children, title }) {
 
 const MODULES = [
   { key: "dashboard", code: "TKT-00", label: "Dashboard", icon: LayoutDashboard },
+  { key: "ecommerce", code: "TKT-18", label: "E-Commerce / Supply Store", icon: ShoppingBag },
   { key: "purchase", code: "TKT-01", label: "Purchase & Vendor Payments", icon: TruckIcon },
   { key: "invoice", code: "TKT-17", label: "Multi-Item Invoice", icon: ClipboardList },
   { key: "itemmaster", code: "TKT-14", label: "Item Master & Price Tracking", icon: ClipboardList },
@@ -718,7 +720,7 @@ const ROLES = ["Owner", "Manager", "Store Manager", "Chef", "Cashier"];
 const ROLE_PERMISSIONS = {
   Owner: MODULES.map((m) => m.key),
   Manager: MODULES.map((m) => m.key).filter((k) => k !== "settings"),
-  "Store Manager": ["dashboard", "purchase", "invoice", "itemmaster", "stock", "indent", "store", "payables", "recurring", "barpurchase", "barstock", "cutlery"],
+  "Store Manager": ["dashboard", "ecommerce", "purchase", "invoice", "itemmaster", "stock", "indent", "store", "payables", "recurring", "barpurchase", "barstock", "cutlery"],
   Chef: ["dashboard", "wastage", "indent", "costing", "barcosting", "barwastage"],
   Cashier: ["dashboard", "sales"],
 };
@@ -1885,6 +1887,7 @@ export default function App() {
           </div>
 
           <div className="px-4 md:px-6 py-4 md:py-5">
+            {active === "ecommerce" && <ECommerceModule />}
             {active === "dashboard" && (
               <Dashboard
                 totalPurchase={totalPurchase} totalOutstanding={totalOutstanding}
