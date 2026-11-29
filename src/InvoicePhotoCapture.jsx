@@ -139,17 +139,32 @@ function duplicateFor(result, receipts){
   return receipts.find(r=>r.vendor_id===result.vendor_id&&String(r.invoice_number||"").trim().toLowerCase()===invoice)||null;
 }
 
-export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[], onApply }) {
+export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[], purchaseOrders=[], onApply }) {
   const [file,setFile]=useState(null);
   const [preview,setPreview]=useState("");
   const [progress,setProgress]=useState("");
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState(null);
+  const [selectedPoId,setSelectedPoId]=useState("");
   const [error,setError]=useState("");
   const matchedCount=useMemo(()=>result?.lines?.length||0,[result]);
   const reviewTotal=useMemo(()=>result?.lines?.reduce((sum,line)=>sum+(Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(1+(Number(line.gst_rate)||0)/100),0)||0,[result]);
   const duplicate=useMemo(()=>duplicateFor(result,receipts),[result,receipts]);
-  const canApply=!!result && !duplicate && !!result.vendor_id && !!result.invoice_number.trim() && Number(result.invoice_total)>0 && result.lines.length>0 && result.lines.every(line=>line.item_id && Number(line.quantity)>0 && Number(line.unit_rate)>=0 && Number(line.gst_rate)>=0);
+  const selectedPO=useMemo(()=>purchaseOrders.find(po=>po.id===selectedPoId)||null,[purchaseOrders,selectedPoId]);
+  const reconciliation=useMemo(()=>{
+    if(!selectedPO||!result?.lines)return [];
+    const used=new Set();
+    return result.lines.map(line=>{
+      const poLine=(selectedPO.purchase_order_lines||[]).find(candidate=>candidate.item_id===line.item_id&&!used.has(candidate.id));
+      if(!poLine)return {line,poLine:null,remaining:0,excess:false};
+      used.add(poLine.id);
+      const remaining=Math.max(0,Number(poLine.ordered_qty||0)-Number(poLine.received_qty||0));
+      return {line,poLine,remaining,excess:Number(line.quantity)>remaining+0.000001};
+    });
+  },[selectedPO,result]);
+  const poVendorMismatch=!!selectedPO&&!!result?.vendor_id&&selectedPO.vendor_id!==result.vendor_id;
+  const poReconciliationBlocked=!!selectedPO&&(poVendorMismatch||reconciliation.length!==result.lines.length||reconciliation.some(x=>!x.poLine||x.excess));
+  const canApply=!!result && !duplicate && !poReconciliationBlocked && !!result.vendor_id && !!result.invoice_number.trim() && Number(result.invoice_total)>0 && result.lines.length>0 && result.lines.every(line=>line.item_id && Number(line.quantity)>0 && Number(line.unit_rate)>=0 && Number(line.gst_rate)>=0);
   function updateResult(key,value){setResult(current=>({...current,[key]:value}));}
   function updateLine(index,key,value){setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,[key]:value}:line)}));}
   function chooseLineItem(index,itemId){const item=items.find(x=>x.id===itemId);if(!item)return;setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,item_id:item.id,item_name:item.item_name,unit:item.unit}:line)}));}
@@ -191,6 +206,15 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
         <label style={{fontSize:10,color:"#5C554E"}}>Invoice date<input type="date" value={result.invoice_date} onChange={e=>updateResult("invoice_date",e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5}}/></label>
         <label style={{fontSize:10,color:"#5C554E"}}>Invoice total ₹<input type="number" min="0" step="0.01" value={result.invoice_total} onChange={e=>updateResult("invoice_total",e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5}}/></label>
       </div>
+      <label style={{fontSize:10,color:"#5C554E"}}>Reconcile with approved Purchase Order (optional)<select value={selectedPoId} onChange={e=>setSelectedPoId(e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5,background:"#fff"}}><option value="">Manual GRN · no PO link</option>{purchaseOrders.map(po=><option key={po.id} value={po.id}>{po.po_number} · {po.vendors?.vendor_name||"Supplier"}</option>)}</select></label>
+      {selectedPO&&<div style={{border:"1px solid #DDD3C4",borderRadius:6,padding:9,display:"grid",gap:6}}>
+        <b style={{fontSize:11,color:"#262220"}}>PO reconciliation · {selectedPO.po_number}</b>
+        {poVendorMismatch&&<div role="alert" style={{fontSize:10,color:"#9C3B2E"}}>Supplier mismatch: selected invoice supplier does not match this PO supplier.</div>}
+        {reconciliation.map((entry,index)=><div key={index} style={{fontSize:10,color:entry.excess||!entry.poLine?"#9C3B2E":"#426342",borderTop:"1px solid #EEE6DA",paddingTop:5}}>
+          {entry.line.item_name}: {entry.poLine?"Ordered "+entry.poLine.ordered_qty+" · Received "+(entry.poLine.received_qty||0)+" · Remaining "+entry.remaining+" · Invoice "+entry.line.quantity+(entry.excess?" · EXCEEDS REMAINING QTY":" · Within PO balance"):"No matching PO line · map this item to the approved PO"}
+        </div>)}
+        {poReconciliationBlocked&&<div role="alert" style={{fontSize:10,color:"#9C3B2E"}}>Resolve every unmatched or excess line and supplier mismatch before applying to the GRN.</div>}
+      </div>}
       {duplicate&&<div role="alert" style={{fontSize:11,color:"#9C3B2E",background:"#F7E9E5",padding:9,borderRadius:5,display:"flex",gap:6,alignItems:"flex-start"}}><AlertTriangle size={14}/> Possible duplicate: this supplier already has invoice {duplicate.invoice_number} recorded under GRN {duplicate.grn_number} ({duplicate.status}). OCR apply is blocked. Check the existing GRN before proceeding.</div>}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <span style={{fontSize:11,color:"#5C554E"}}>{matchedCount} matched line(s) · Correct item, quantity, rate and GST</span>
@@ -218,7 +242,7 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
       {Math.abs(reviewTotal-Number(result.invoice_total||0))>1&&<div style={{fontSize:10,color:"#9C3B2E",display:"flex",gap:5,alignItems:"center"}}><AlertTriangle size={13}/> Difference ₹{Math.abs(reviewTotal-Number(result.invoice_total||0)).toFixed(2)}. Check discounts, freight, taxes and OCR values.</div>}
       {!canApply&&!duplicate&&<div style={{fontSize:10,color:"#9C3B2E"}}>Select supplier, enter invoice number and total, and ensure every line has an inventory item and valid quantity/rate/GST.</div>}
       <details><summary style={{fontSize:11,cursor:"pointer",color:"#5C554E"}}>Review raw OCR / PDF text</summary><textarea readOnly value={result.raw_text} rows={7} style={{width:"100%",marginTop:6,padding:8,border:"1px solid #DDD3C4",borderRadius:5,fontSize:11}}/></details>
-      <button type="button" disabled={!canApply} onClick={()=>onApply({...result,lines:result.lines.map(line=>({...line,quantity:Number(line.quantity),unit_rate:Number(line.unit_rate),gst_rate:Number(line.gst_rate),gst_treatment:"EXCLUSIVE"}))})} style={{border:0,borderRadius:6,padding:"9px 12px",background:canApply?"#5C7A5C":"#B7B0A6",color:"#fff",fontWeight:700,cursor:canApply?"pointer":"not-allowed"}}>Apply verified data to GRN form</button>
+      <button type="button" disabled={!canApply} onClick={()=>onApply({...result,purchase_order_id:selectedPO?.id||"",lines:result.lines.map((line,index)=>{const match=reconciliation[index];return {...line,purchase_order_line_id:match?.poLine?.id||null,purchase_uom:match?.poLine?.purchase_uom||line.unit,base_uom:line.unit,base_qty:match?.poLine?.purchase_uom===line.unit?Number(line.quantity):"",open_qty:match?.remaining,quantity:Number(line.quantity),unit_rate:Number(line.unit_rate),gst_rate:Number(line.gst_rate),gst_treatment:"EXCLUSIVE"};})})} style={{border:0,borderRadius:6,padding:"9px 12px",background:canApply?"#5C7A5C":"#B7B0A6",color:"#fff",fontWeight:700,cursor:canApply?"pointer":"not-allowed"}}>Apply verified data to GRN form</button>
     </div>}
   </section>;
 }
