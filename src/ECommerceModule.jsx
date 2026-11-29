@@ -91,9 +91,9 @@ export default function ECommerceModule() {
   async function refresh() {
     if (!session) return;
     setRefreshing(true);
-    const { data, error } = await supabase.from("items")
-      .select("id,item_code,item_name,department,category,unit,reorder_level,active_status")
-      .eq("active_status", "ACTIVE").order("department").order("item_name");
+    const { data, error } = departmentUser
+      ? await supabase.rpc("get_department_catalogue")
+      : await supabase.from("items").select("id,item_code,item_name,department,category,unit,reorder_level,active_status").eq("active_status", "ACTIVE").order("department").order("item_name");
     if (error) setMessage("Refresh failed: " + error.message);
     else { setItems(data || []); setMessage("Catalogue refreshed from the shared inventory master."); }
     setRefreshing(false);
