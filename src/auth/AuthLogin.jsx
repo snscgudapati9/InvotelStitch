@@ -8,7 +8,7 @@ import { supabase } from "../supabaseClient";
  * This component does not assign roles or authorize modules. The parent must
  * resolve the signed-in identity against trusted server-side role records.
  */
-export default function AuthLogin({ onSignedIn }) {
+export default function AuthLogin({ onSignedIn, onForgotPassword }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -124,6 +124,16 @@ export default function AuthLogin({ onSignedIn }) {
           <p role="status" style={{ color: "#5C7A5C", fontSize: 13, margin: "0 0 14px" }}>
             {message}
           </p>
+        )}
+
+        {onForgotPassword && (
+          <button
+            type="button"
+            onClick={onForgotPassword}
+            style={{ display: "block", margin: "-6px 0 16px auto", padding: 0, border: 0, background: "transparent", color: "#9C3B2E", fontSize: 12, cursor: "pointer" }}
+          >
+            Forgot password?
+          </button>
         )}
 
         <button
