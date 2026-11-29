@@ -40,3 +40,15 @@
 - **Still required in Supabase Dashboard:** add the deployed origin/path to Auth URL Configuration > Redirect URLs and verify the Site URL. No Supabase Auth settings were changed from this execution.
 - **Still required:** run the Vercel deployment build and browser test with an approved isolated Auth test account. The repository status check is not a substitute for clicking a real email link.
 - No main app auth integration, production Auth user, role, database, RLS, RPC, inventory, or Sales data changed.
+
+
+## Stage 15W — Recovery Build Gate Correction
+- Investigated the failed Vercel status on the previous PR head.
+- Found that the Vite config referenced `auth-recovery.html`, but the recovery HTML and JSX entry had initially been committed to the repository default branch rather than the PR feature branch.
+- Added both missing files directly to the PR feature branch and verified that GitHub can read them from the PR head:
+  - `auth-recovery.html`
+  - `src/auth/recovery-entry.jsx`
+- Confirmed the feature branch also contains the Vite multi-page config, the password recovery component, and the sandbox callback wiring.
+- The new Vercel status for the corrected PR head is pending. A successful build is not yet confirmed.
+- No Supabase Auth URL settings were modified. The deployed production domain and redirect allowlist still need an authorized dashboard review before a live reset email can be tested.
+- No Auth user, password, role, database schema, RLS policy, RPC, business data, Store, Sales, or Inventory was changed.
