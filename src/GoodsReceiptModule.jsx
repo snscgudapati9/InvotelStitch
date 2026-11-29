@@ -1,0 +1,135 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase } from "./supabaseClient.js";
+import { ClipboardPlus, PackageCheck, RefreshCw, Plus, Trash2, FileText } from "lucide-react";
+
+const OWNER_EMAIL = "saichandgudapati@gmail.com";
+const input = { width: "100%", padding: "8px 10px", border: "1px solid #DDD3C4", borderRadius: 6, background: "#FFFCF7", color: "#262220", fontSize: 12 };
+const btn = { border: 0, borderRadius: 6, padding: "8px 11px", cursor: "pointer", fontWeight: 650, fontSize: 12 };
+const today = new Date().toISOString().slice(0,10);
+function localDateTimeValue(date = new Date()) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0,16);
+}
+const blankHeader = () => ({ vendor_id: "", invoice_number: "", invoice_date: today, received_at: localDateTimeValue(), invoice_total: "", due_date: "", payment_reminder_date: "", notes: "" });
+
+export default function GoodsReceiptModule() {
+  const [email,setEmail] = useState("");
+  const [vendors,setVendors] = useState([]);
+  const [items,setItems] = useState([]);
+  const [receipts,setReceipts] = useState([]);
+  const [header,setHeader] = useState(blankHeader());
+  const [lines,setLines] = useState([]);
+  const [selectedItem,setSelectedItem] = useState("");
+  const [message,setMessage] = useState("");
+  const [loading,setLoading] = useState(true);
+  const [busy,setBusy] = useState("");
+
+  async function load() {
+    setLoading(true);
+    const {data:auth,error:authError} = await supabase.auth.getUser();
+    const signedEmail = (auth?.user?.email || "").toLowerCase();
+    setEmail(signedEmail);
+    if(authError || signedEmail !== OWNER_EMAIL) { setLoading(false); return; }
+    const [v,i,g] = await Promise.all([
+      supabase.from("vendors").select("id,vendor_code,vendor_name,active_status").eq("active_status","ACTIVE").order("vendor_name"),
+      supabase.from("items").select("id,item_code,item_name,unit,active_status,track_expiry").eq("active_status","ACTIVE").order("item_name"),
+      supabase.from("goods_receipts").select("id,grn_number,vendor_id,received_at,invoice_number,invoice_date,invoice_total,status,due_date,payment_reminder_date,vendors(vendor_name),vendor_payments(amount),goods_receipt_lines(id,item_id,base_qty,base_uom,unit_cost_inc_tax,items(item_name))").order("created_at",{ascending:false}).limit(100)
+    ]);
+    const err = v.error || i.error || g.error;
+    if(err) setMessage("Goods Receipt data load failed: "+err.message);
+    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); }
+    setLoading(false);
+  }
+  useEffect(()=>{load();},[]);
+
+  const computedTotal = useMemo(()=>lines.reduce((s,l)=>s+(Number(l.base_qty||0)*Number(l.unit_cost_inc_tax||0)),0),[lines]);
+  function setHeaderValue(key,value){setHeader(current=>({...current,[key]:value}));}
+  function addLine(){
+    const item=items.find(x=>x.id===selectedItem);
+    if(!item){setMessage("Select an inventory item first.");return;}
+    setLines(current=>[...current,{key:crypto.randomUUID(),item_id:item.id,item_name:item.item_name,received_qty:"1",purchase_uom:item.unit,base_qty:"1",base_uom:item.unit,unit_cost_ex_tax:"0",gst_rate:"5",gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:"0",expiry_date:"",batch_number:""}]);
+    setSelectedItem("");
+  }
+  function updateLine(key,field,value){
+    setLines(current=>current.map(l=>l.key===key?{...l,[field]:value}:l));
+  }
+  function removeLine(key){setLines(current=>current.filter(l=>l.key!==key));}
+  function applyHeaderTotal(){setHeaderValue("invoice_total",computedTotal.toFixed(2));}
+
+  async function saveDraft(){
+    if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
+    const payload=lines.map(l=>({item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:Number(l.unit_cost_ex_tax),gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:Number(l.unit_cost_inc_tax),expiry_date:l.expiry_date||null,batch_number:l.batch_number||null}));
+    if(payload.some(l=>!Number.isFinite(l.received_qty)||l.received_qty<=0||!Number.isFinite(l.base_qty)||l.base_qty<=0||!Number.isFinite(l.unit_cost_ex_tax)||l.unit_cost_ex_tax<0||!Number.isFinite(l.unit_cost_inc_tax)||l.unit_cost_inc_tax<0)){setMessage("Check quantities and unit costs. Quantities must be positive and costs cannot be negative.");return;}
+    setBusy("save");setMessage("");
+    const {data,error}=await supabase.rpc("create_goods_receipt",{p_header:{...header,received_at:new Date(header.received_at).toISOString(),invoice_total:Number(header.invoice_total)},p_lines:payload});
+    if(error)setMessage("Draft GRN creation failed: "+error.message);
+    else {setMessage("Draft GRN created. Stock has not changed. Review it below and post when invoice and received quantities are verified.");setHeader(blankHeader());setLines([]);await load();}
+    setBusy("");
+  }
+  async function postReceipt(receipt){
+    if(!window.confirm("Post "+receipt.grn_number+"? This creates FIFO stock batches and PURCHASE_RECEIPT stock movements. This action cannot be undone from this screen."))return;
+    setBusy(receipt.id);setMessage("");
+    const {data,error}=await supabase.rpc("post_goods_receipt",{p_receipt_id:receipt.id});
+    if(error)setMessage("Stock posting failed: "+error.message);
+    else {setMessage(receipt.grn_number+" posted. "+(data?.posted_lines||0)+" FIFO batch lines added; stock value ₹"+Number(data?.stock_value||0).toFixed(2)+".");await load();}
+    setBusy("");
+  }
+
+  if(loading)return <section style={{background:"#FFFCF7",border:"1px solid #DDD3C4",borderRadius:9,padding:16,color:"#5C554E"}}>Loading Goods Receipt…</section>;
+  if(email!==OWNER_EMAIL)return null;
+
+  return <section style={{background:"#FFFCF7",border:"1px solid #DDD3C4",borderRadius:9,padding:16,display:"grid",gap:14}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+      <div><div style={{color:"#9C3B2E",fontSize:11,letterSpacing:1.5,fontWeight:700}}>PURCHASING · FIFO INVENTORY</div><h3 style={{color:"#262220",fontSize:19,margin:"5px 0"}}>Goods Receipt & Supplier Invoice</h3><p style={{color:"#5C554E",fontSize:12,margin:0}}>Create a draft GRN first. FIFO stock is added only after you post the verified receipt.</p></div>
+      <button onClick={load} style={{...btn,background:"#F1EAE0",color:"#262220",display:"inline-flex",gap:6,alignItems:"center"}}><RefreshCw size={13}/>Refresh</button>
+    </div>
+    {message&&<div role="status" style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:12}}>{message}</div>}
+    <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
+      <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
+        <label style={{fontSize:11,color:"#5C554E"}}>Supplier<select value={header.vendor_id} onChange={e=>setHeaderValue("vendor_id",e.target.value)} style={{...input,marginTop:4}}><option value="">Select supplier</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.vendor_name}{v.vendor_code?" · "+v.vendor_code:""}</option>)}</select></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Supplier invoice no.<input value={header.invoice_number} onChange={e=>setHeaderValue("invoice_number",e.target.value)} style={{...input,marginTop:4}} placeholder="Invoice number"/></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Invoice date<input type="date" value={header.invoice_date} onChange={e=>setHeaderValue("invoice_date",e.target.value)} style={{...input,marginTop:4}}/></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Received date<input type="datetime-local" value={header.received_at} onChange={e=>setHeaderValue("received_at",e.target.value)} style={{...input,marginTop:4}}/></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Due date<input type="date" value={header.due_date} onChange={e=>setHeaderValue("due_date",e.target.value)} style={{...input,marginTop:4}}/></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Payment reminder<input type="date" value={header.payment_reminder_date} onChange={e=>setHeaderValue("payment_reminder_date",e.target.value)} style={{...input,marginTop:4}}/></label>
+        <label style={{fontSize:11,color:"#5C554E"}}>Invoice total (₹)<input type="number" min="0.01" step="0.01" value={header.invoice_total} onChange={e=>setHeaderValue("invoice_total",e.target.value)} style={{...input,marginTop:4}} placeholder="0.00"/></label>
+      </div>
+      <label style={{fontSize:11,color:"#5C554E"}}>Notes<textarea value={header.notes} onChange={e=>setHeaderValue("notes",e.target.value)} rows={2} style={{...input,marginTop:4,resize:"vertical"}} placeholder="Delivery condition, invoice notes…"/></label>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+        <select value={selectedItem} onChange={e=>setSelectedItem(e.target.value)} style={{...input,flex:"1 1 230px"}}><option value="">Choose inventory item to add</option>{items.map(i=><option key={i.id} value={i.id}>{i.item_name} · {i.unit}</option>)}</select>
+        <button onClick={addLine} style={{...btn,background:"#9C3B2E",color:"#fff",display:"inline-flex",gap:5,alignItems:"center"}}><Plus size={13}/>Add line</button>
+      </div>
+      {lines.map((l,index)=><div key={l.key} style={{border:"1px solid #EEE6DA",borderRadius:7,padding:10,display:"grid",gap:8}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b style={{fontSize:12,color:"#262220"}}>{index+1}. {l.item_name}</b><button onClick={()=>removeLine(l.key)} style={{...btn,background:"#F7E9E5",color:"#9C3B2E",padding:6}}><Trash2 size={13}/></button></div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:7}}>
+          {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3}}/></label>)}
+          <label style={{fontSize:10,color:"#81766A"}}>GST treatment<select value={l.gst_treatment} onChange={e=>updateLine(l.key,"gst_treatment",e.target.value)} style={{...input,marginTop:3}}>{["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].map(x=><option key={x}>{x}</option>)}</select></label>
+        </div>
+      </div>)}
+      {lines.length>0&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",background:"#F1EAE0",padding:10,borderRadius:6}}>
+        <div style={{fontSize:12,color:"#5C554E"}}>Calculated line total: <b>₹{computedTotal.toFixed(2)}</b></div>
+        <button onClick={applyHeaderTotal} style={{...btn,background:"#fff",color:"#262220"}}>Use as invoice total</button>
+      </div>}
+      <div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy==="save"||!lines.length} onClick={saveDraft} style={{...btn,background:"#5C7A5C",color:"#fff"}}>{busy==="save"?"Saving…":"Save Goods Receipt Draft"}</button></div>
+    </div>
+    <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><FileText size={16}/> Recent GRNs & Supplier Invoices</div>
+    {receipts.map(r=>{
+      const paid=(r.vendor_payments||[]).reduce((s,p)=>s+Number(p.amount||0),0);
+      const balance=Math.max(0,Number(r.invoice_total||0)-paid);
+      return <article key={r.id} style={{border:"1px solid #DDD3C4",borderRadius:8,padding:12,display:"grid",gap:8}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><div><b style={{fontSize:13,color:"#262220"}}>{r.grn_number}</b><div style={{fontSize:11,color:"#81766A",marginTop:3}}>{r.vendors?.vendor_name||"Supplier"} · Invoice {r.invoice_number||"—"} · {r.invoice_date||"—"}</div></div><span style={{fontSize:10,fontWeight:700,padding:"5px 8px",borderRadius:20,background:r.status==="POSTED"?"#E7F0E6":"#F1EAE0",color:r.status==="POSTED"?"#426342":"#5C554E",height:"fit-content"}}>{r.status}</span></div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:8,fontSize:11,color:"#81766A"}}>
+          <div>Invoice total<br/><b style={{color:"#262220"}}>₹{Number(r.invoice_total||0).toFixed(2)}</b></div>
+          <div>Paid<br/><b style={{color:"#262220"}}>₹{paid.toFixed(2)}</b></div>
+          <div>Balance<br/><b style={{color:balance>0?"#9C3B2E":"#426342"}}>₹{balance.toFixed(2)}</b></div>
+          <div>Due date<br/><b style={{color:"#262220"}}>{r.due_date||"—"}</b></div>
+        </div>
+        <div style={{fontSize:11,color:"#5C554E"}}>{(r.goods_receipt_lines||[]).length} lines · {(r.goods_receipt_lines||[]).map(l=>l.items?.item_name||"Item").join(", ")}</div>
+        {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
+      </article>;
+    })}
+    {!receipts.length&&<div style={{padding:22,textAlign:"center",color:"#81766A",border:"1px dashed #DDD3C4",borderRadius:8,fontSize:12}}>No Goods Receipts recorded yet.</div>}
+    <div style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:11,lineHeight:1.5}}>Draft save does not change inventory. Posting creates one FIFO stock batch and one PURCHASE_RECEIPT movement per line. Supplier payments remain in the existing Vendor Payments module; this screen only displays paid and outstanding amounts.</div>
+  </section>;
+}
