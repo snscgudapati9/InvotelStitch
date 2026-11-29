@@ -19,6 +19,8 @@ export default function GoodsReceiptModule() {
   const [items,setItems] = useState([]);
   const [receipts,setReceipts] = useState([]);
   const [purchaseOrders,setPurchaseOrders] = useState([]);
+  const [varianceReviews,setVarianceReviews] = useState([]);
+  const [varianceReason,setVarianceReason] = useState({});
   const [header,setHeader] = useState(blankHeader());
   const [lines,setLines] = useState([]);
   const [selectedItem,setSelectedItem] = useState("");
@@ -32,15 +34,16 @@ export default function GoodsReceiptModule() {
     const signedEmail = (auth?.user?.email || "").toLowerCase();
     setEmail(signedEmail);
     if(authError || signedEmail !== OWNER_EMAIL) { setLoading(false); return; }
-    const [v,i,g,po] = await Promise.all([
+    const [v,i,g,po,vr] = await Promise.all([
       supabase.from("vendors").select("id,vendor_code,vendor_name,active_status").eq("active_status","ACTIVE").order("vendor_name"),
       supabase.from("items").select("id,item_code,item_name,unit,active_status,track_expiry").eq("active_status","ACTIVE").order("item_name"),
       supabase.from("goods_receipts").select("id,grn_number,vendor_id,purchase_order_id,received_at,invoice_number,invoice_date,invoice_total,status,due_date,payment_reminder_date,vendors(vendor_name),purchase_orders(po_number),vendor_payments(amount),goods_receipt_lines(id,item_id,base_qty,base_uom,unit_cost_inc_tax,items(item_name))").order("created_at",{ascending:false}).limit(100),
-      supabase.from("purchase_orders").select("id,po_number,vendor_id,status,vendors(vendor_name),purchase_order_lines(id,item_id,ordered_qty,received_qty,purchase_uom,unit_price,gst_rate,gst_treatment,items(item_name,unit))").in("status",["APPROVED","PARTIALLY_RECEIVED"]).order("created_at",{ascending:false})
+      supabase.from("purchase_orders").select("id,po_number,vendor_id,status,vendors(vendor_name),purchase_order_lines(id,item_id,ordered_qty,received_qty,purchase_uom,unit_price,gst_rate,gst_treatment,items(item_name,unit))").in("status",["APPROVED","PARTIALLY_RECEIVED"]).order("created_at",{ascending:false}),
+      supabase.from("supplier_invoice_variance_reviews").select("*").order("created_at",{ascending:false}).limit(200)
     ]);
-    const err = v.error || i.error || g.error || po.error;
+    const err = v.error || i.error || g.error || po.error || vr.error;
     if(err) setMessage("Goods Receipt data load failed: "+err.message);
-    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); setPurchaseOrders(po.data||[]); }
+    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); setPurchaseOrders(po.data||[]); setVarianceReviews(vr.data||[]); }
     setLoading(false);
   }
   useEffect(()=>{load();},[]);
@@ -189,7 +192,13 @@ export default function GoodsReceiptModule() {
           <div>Due date<br/><b style={{color:"#262220"}}>{r.due_date||"—"}</b></div>
         </div>
         <div style={{fontSize:11,color:"#5C554E"}}>{r.purchase_orders?.po_number&&<b>{r.purchase_orders.po_number} · </b>}{(r.goods_receipt_lines||[]).length} lines · {(r.goods_receipt_lines||[]).map(l=>l.items?.item_name||"Item").join(", ")}</div>
-        {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
+        {varianceReviews.some(x=>x.goods_receipt_id===r.id)&&<div style={{border:"1px solid #D7B98A",borderRadius:6,padding:9,display:"grid",gap:7}}>
+          <b style={{fontSize:11,color:"#9C3B2E"}}>PO price variance · Owner review</b>
+          {varianceReviews.filter(x=>x.goods_receipt_id===r.id).map(x=><div key={x.id} style={{fontSize:11,color:"#5C554E"}}>{x.item_name_snapshot} · PO ₹{Number(x.po_unit_price_ex_tax).toFixed(4)} vs Invoice ₹{Number(x.invoice_unit_price_ex_tax).toFixed(4)} · Difference {Number(x.variance_percent).toFixed(2)}% · Qty {x.received_qty} · {x.status}</div>)}
+          {varianceReviews.some(x=>x.goods_receipt_id===r.id&&x.status==="PENDING")&&<><textarea rows={2} value={varianceReason[r.id]||""} onChange={e=>setVarianceReason(s=>({...s,[r.id]:e.target.value}))} placeholder="Owner reason for accepting this invoice price" style={input}/><button disabled={busy===r.id||!(varianceReason[r.id]||"").trim()} onClick={async()=>{setBusy(r.id);const {error}=await supabase.rpc("approve_supplier_invoice_variance",{p_receipt_id:r.id,p_reason:varianceReason[r.id]});setMessage(error?"Variance approval failed: "+error.message:"Invoice price variance approved by Owner.");if(!error)await load();setBusy("");}} style={{...btn,background:"#9C3B2E",color:"#fff"}}>Approve invoice variance</button></>}
+          {varianceReviews.filter(x=>x.goods_receipt_id===r.id).every(x=>x.status==="APPROVED")&&<div style={{fontSize:11,color:"#426342"}}>Approved by {varianceReviews.find(x=>x.goods_receipt_id===r.id)?.approved_by}</div>}
+        </div>}
+        {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id||varianceReviews.some(x=>x.goods_receipt_id===r.id&&x.status==="PENDING")} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
       </article>;
     })}
     {!receipts.length&&<div style={{padding:22,textAlign:"center",color:"#81766A",border:"1px dashed #DDD3C4",borderRadius:8,fontSize:12}}>No Goods Receipts recorded yet.</div>}
