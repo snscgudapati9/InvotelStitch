@@ -17,15 +17,38 @@ export default function AuthPasswordRecovery({ redirectTo, onBack }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
     const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
+      if (event === "PASSWORD_RECOVERY" && active) {
         setRecoveryReady(true);
         setMessage("Recovery link verified. Choose a new password.");
         setError("");
       }
     });
 
-    return () => data?.subscription?.unsubscribe();
+    // The URL flag identifies this dedicated recovery entry point. getSession
+    // also covers the case where URL detection completed before this component mounted.
+    const isRecoveryRoute = new URLSearchParams(window.location.search).get("flow") === "recovery";
+    if (isRecoveryRoute) {
+      supabase.auth.getSession().then(({ data: sessionData, error: sessionError }) => {
+        if (!active) return;
+        if (sessionError) {
+          setError("We could not verify this recovery session. Request a new reset link.");
+          return;
+        }
+        if (sessionData?.session) {
+          setRecoveryReady(true);
+          setMessage("Recovery session verified. Choose a new password.");
+        } else {
+          setError("This recovery link is invalid or expired. Request a new reset link.");
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+      data?.subscription?.unsubscribe();
+    };
   }, []);
 
   async function requestReset(event) {
