@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient.js";
 import { ClipboardPlus, PackageCheck, RefreshCw, Plus, Trash2, FileText } from "lucide-react";
+import InvoicePhotoCapture from "./InvoicePhotoCapture.jsx";
 
 const OWNER_EMAIL = "saichandgudapati@gmail.com";
 const input = { width: "100%", padding: "8px 10px", border: "1px solid #DDD3C4", borderRadius: 6, background: "#FFFCF7", color: "#262220", fontSize: 12 };
@@ -90,6 +91,15 @@ export default function GoodsReceiptModule() {
   function removeLine(key){setLines(current=>current.filter(l=>l.key!==key));}
   function applyHeaderTotal(){setHeaderValue("invoice_total",computedTotal.toFixed(2));}
 
+  function applyExtractedInvoice(data){
+    setHeader(current=>({...current,vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
+    if(data.lines?.length){
+      setHeader(current=>({...current,purchase_order_id:""}));
+      setLines(data.lines.map(l=>({key:crypto.randomUUID(),purchase_order_line_id:null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.unit,base_qty:String(l.quantity),base_uom:l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:""})));
+    }
+    setMessage("OCR data applied. Verify supplier, invoice details, every quantity, UOM, rate and GST before saving the draft.");
+  }
+
   async function saveDraft(){
     if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
     let payload;
@@ -134,6 +144,7 @@ export default function GoodsReceiptModule() {
       <button onClick={load} style={{...btn,background:"#F1EAE0",color:"#262220",display:"inline-flex",gap:6,alignItems:"center"}}><RefreshCw size={13}/>Refresh</button>
     </div>
     {message&&<div role="status" style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:12}}>{message}</div>}
+    <InvoicePhotoCapture vendors={vendors} items={items} onApply={applyExtractedInvoice}/>
     <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
       <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
