@@ -721,7 +721,7 @@ const ROLE_PERMISSIONS = {
   Owner: MODULES.map((m) => m.key),
   Manager: MODULES.map((m) => m.key).filter((k) => k !== "settings"),
   "Store Manager": ["dashboard", "ecommerce", "purchase", "invoice", "itemmaster", "stock", "indent", "store", "payables", "recurring", "barpurchase", "barstock", "cutlery"],
-  Chef: ["dashboard", "wastage", "indent", "costing", "barcosting", "barwastage"],
+  Chef: ["dashboard", "ecommerce", "wastage", "indent", "costing", "barcosting", "barwastage"],
   Cashier: ["dashboard", "sales"],
 };
 
