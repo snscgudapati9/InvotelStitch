@@ -48,7 +48,7 @@ begin
     then v_po.unit_price/(1+coalesce(v_po.gst_rate,0)/100)
     else v_po.unit_price end;
   v_variance:=v_invoice_rate-v_po_rate;
-  if abs(v_variance)>0.01 then
+  if abs(v_variance)>0.0000 then
     insert into public.supplier_invoice_variance_reviews(
       goods_receipt_id,goods_receipt_line_id,purchase_order_id,purchase_order_line_id,item_id,item_name_snapshot,
       received_qty,po_unit_price_ex_tax,invoice_unit_price_ex_tax,variance_amount,variance_percent
@@ -89,10 +89,11 @@ begin
   return v_count;
 end;
 $$;
-revoke all on function private.approve_supplier_invoice_variance(uuid,text) from public, anon, authenticated;
+revoke all on function private.approve_supplier_invoice_variance(uuid,text) from public, anon;
+grant execute on function private.approve_supplier_invoice_variance(uuid,text) to authenticated;
 create function public.approve_supplier_invoice_variance(p_receipt_id uuid,p_reason text)
 returns integer language sql security invoker set search_path=''
-as $$ select private.approve_supplier_invoice_variance(p_receipt_id,p_reason) $$;
+as $ select private.approve_supplier_invoice_variance(p_receipt_id,p_reason) $;
 revoke all on function public.approve_supplier_invoice_variance(uuid,text) from public, anon;
 grant execute on function public.approve_supplier_invoice_variance(uuid,text) to authenticated;
 
@@ -117,3 +118,10 @@ $$;
 revoke all on function private.post_goods_receipt(uuid) from public, anon;
 grant execute on function private.post_goods_receipt(uuid) to authenticated;
 revoke all on function private.post_goods_receipt_stage13_internal(uuid) from public, anon, authenticated;
+
+-- Rebind the existing public invoker wrapper to the newly guarded private function.
+create or replace function public.post_goods_receipt(p_receipt_id uuid)
+returns jsonb language sql security invoker set search_path=''
+as $ select private.post_goods_receipt(p_receipt_id) $;
+revoke all on function public.post_goods_receipt(uuid) from public, anon;
+grant execute on function public.post_goods_receipt(uuid) to authenticated;
