@@ -96,19 +96,40 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], onApply }) {
     </div>
     {progress&&<div role="status" style={{fontSize:11,color:"#5C554E"}}>{progress}</div>}
     {error&&<div role="alert" style={{fontSize:11,color:"#9C3B2E"}}>{error}</div>}
-    {result&&<div style={{borderTop:"1px solid #EEE6DA",paddingTop:10,display:"grid",gap:8}}>
-      <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:"#426342",fontWeight:700}}><CheckCircle2 size={15}/> OCR extracted data – verify before applying</div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:7,fontSize:11,color:"#5C554E"}}>
-        <div>Supplier match<br/><b>{result.vendor_name||"Not matched – select manually"}</b></div>
-        <div>Invoice no.<br/><b>{result.invoice_number||"Not detected"}</b></div>
-        <div>Invoice date<br/><b>{result.invoice_date||"Not detected"}</b></div>
-        <div>Invoice total<br/><b>{result.invoice_total!==""?"₹"+Number(result.invoice_total).toFixed(2):"Not detected"}</b></div>
+    {result&&<div style={{borderTop:"1px solid #EEE6DA",paddingTop:10,display:"grid",gap:9}}>
+      <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:"#426342",fontWeight:700}}><CheckCircle2 size={15}/> Smart review – verify before applying</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
+        <label style={{fontSize:10,color:"#5C554E"}}>Supplier<select value={result.vendor_id} onChange={e=>{const v=vendors.find(x=>x.id===e.target.value);updateResult("vendor_id",e.target.value);updateResult("vendor_name",v?.vendor_name||"");}} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5,background:"#fff"}}><option value="">Select supplier</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.vendor_name}</option>)}</select></label>
+        <label style={{fontSize:10,color:"#5C554E"}}>Invoice number<input value={result.invoice_number} onChange={e=>updateResult("invoice_number",e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5}}/></label>
+        <label style={{fontSize:10,color:"#5C554E"}}>Invoice date<input type="date" value={result.invoice_date} onChange={e=>updateResult("invoice_date",e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5}}/></label>
+        <label style={{fontSize:10,color:"#5C554E"}}>Invoice total ₹<input type="number" min="0" step="0.01" value={result.invoice_total} onChange={e=>updateResult("invoice_total",e.target.value)} style={{width:"100%",marginTop:3,padding:7,border:"1px solid #DDD3C4",borderRadius:5}}/></label>
       </div>
-      <div style={{fontSize:11,color:"#5C554E"}}>{matchedCount} inventory line(s) matched automatically. GST defaults to 0% where OCR did not detect a rate; check each line in the GRN form.</div>
-      {result.lines.map((l,i)=><div key={i} style={{fontSize:11,padding:"6px 8px",background:"#F1EAE0",borderRadius:5,color:"#262220"}}>{l.item_name} · Qty {l.quantity} {l.unit} · Est. rate ₹{l.unit_rate.toFixed(2)} · GST {l.gst_rate}%</div>)}
-      {!matchedCount&&<div style={{fontSize:11,color:"#9C3B2E",display:"flex",gap:5,alignItems:"center"}}><AlertTriangle size={13}/> No item rows matched. Use the OCR text below and add lines manually.</div>}
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <span style={{fontSize:11,color:"#5C554E"}}>{matchedCount} matched line(s) · Correct item, quantity, rate and GST</span>
+        <button type="button" onClick={addLine} disabled={!items.length} style={{border:0,borderRadius:5,padding:"6px 9px",background:"#F1EAE0",color:"#262220",fontSize:11}}>+ Add item line</button>
+      </div>
+      {result.lines.map((line,index)=><div key={index} style={{border:"1px solid #DDD3C4",borderRadius:6,padding:9,display:"grid",gap:7}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <b style={{fontSize:11,color:"#262220"}}>Invoice line {index+1} {line.confidence<0.7?"· Check match":""}</b>
+          <button type="button" onClick={()=>setResult(current=>({...current,lines:current.lines.filter((_,i)=>i!==index)}))} style={{border:0,background:"#F7E9E5",color:"#9C3B2E",padding:"4px 7px",borderRadius:4,fontSize:10}}>Remove</button>
+        </div>
+        <select value={line.item_id} onChange={e=>chooseLineItem(index,e.target.value)} style={{width:"100%",padding:7,border:"1px solid #DDD3C4",borderRadius:5,background:"#fff",fontSize:11}}>
+          <option value="">Select inventory item</option>{items.map(item=><option key={item.id} value={item.id}>{item.item_name} · {item.unit}</option>)}
+        </select>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6}}>
+          <label style={{fontSize:9,color:"#5C554E"}}>Qty<input type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={e=>updateLine(index,"quantity",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
+          <label style={{fontSize:9,color:"#5C554E"}}>Rate ₹<input type="number" min="0" step="0.01" value={line.unit_rate} onChange={e=>updateLine(index,"unit_rate",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
+          <label style={{fontSize:9,color:"#5C554E"}}>GST %<input type="number" min="0" max="100" step="0.1" value={line.gst_rate} onChange={e=>updateLine(index,"gst_rate",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
+        </div>
+        <div style={{fontSize:10,color:"#81766A"}}>Line incl. GST: ₹{((Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(1+(Number(line.gst_rate)||0)/100)).toFixed(2)}</div>
+      </div>)}
+      <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",background:"#F1EAE0",padding:9,borderRadius:5,fontSize:11}}>
+        <span>Calculated total incl. GST: <b>₹{reviewTotal.toFixed(2)}</b></span><span>Invoice: <b>₹{Number(result.invoice_total||0).toFixed(2)}</b></span>
+      </div>
+      {Math.abs(reviewTotal-Number(result.invoice_total||0))>1&&<div style={{fontSize:10,color:"#9C3B2E",display:"flex",gap:5,alignItems:"center"}}><AlertTriangle size={13}/> Difference ₹{Math.abs(reviewTotal-Number(result.invoice_total||0)).toFixed(2)}. Check discounts, freight, taxes and OCR values.</div>}
+      {!canApply&&<div style={{fontSize:10,color:"#9C3B2E"}}>Select supplier, enter invoice number and total, and ensure every line has an inventory item and valid quantity/rate/GST.</div>}
       <details><summary style={{fontSize:11,cursor:"pointer",color:"#5C554E"}}>Review raw OCR text</summary><textarea readOnly value={result.raw_text} rows={7} style={{width:"100%",marginTop:6,padding:8,border:"1px solid #DDD3C4",borderRadius:5,fontSize:11}}/></details>
-      <button type="button" disabled={!canApply} onClick={()=>onApply(result)} style={{border:0,borderRadius:6,padding:"9px 12px",background:"#5C7A5C",color:"#fff",fontWeight:700,cursor:"pointer"}}>Apply detected data to GRN form</button>
+      <button type="button" disabled={!canApply} onClick={()=>onApply({...result,lines:result.lines.map(line=>({...line,quantity:Number(line.quantity),unit_rate:Number(line.unit_rate),gst_rate:Number(line.gst_rate),gst_treatment:"EXCLUSIVE"}))})} style={{border:0,borderRadius:6,padding:"9px 12px",background:canApply?"#5C7A5C":"#B7B0A6",color:"#fff",fontWeight:700,cursor:canApply?"pointer":"not-allowed"}}>Apply verified data to GRN form</button>
     </div>}
   </section>;
 }
