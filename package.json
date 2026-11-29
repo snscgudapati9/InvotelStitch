@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:pos-menu-staging": "node scripts/validate-pos-menu-staging.mjs"
+    "test:pos-menu-staging": "node scripts/validate-pos-menu-staging.mjs",
+    "test:auth-role-resolution": "node --test scripts/test-auth-role-resolution.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
