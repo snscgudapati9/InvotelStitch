@@ -18,7 +18,7 @@ function AuthFlowPanel() {
   }
 
   if (!user) return showRecovery
-    ? <AuthPasswordRecovery onBack={() => setShowRecovery(false)} />
+    ? <AuthPasswordRecovery redirectTo={`${window.location.origin}/auth-recovery.html?flow=recovery`} onBack={() => setShowRecovery(false)} />
     : <AuthLogin onForgotPassword={() => setShowRecovery(true)} />;
 
   const labels = {
