@@ -35,7 +35,7 @@ function parseInvoiceText(text, vendors, items) {
     if (!best || bestScore < 0.45) continue;
     const qty = nums.length >= 3 ? nums[nums.length-3] : nums[nums.length-2];
     const amount = nums[nums.length-1];
-    const rate = qty > 0 ? amount / qty : 0;
+    const rate = nums.length >= 3 ? nums[nums.length-2] : (qty > 0 ? amount / qty : 0);
     if (!(qty > 0) || !(rate >= 0)) continue;
     const gstMatch = row.match(/(0|0\.1|0\.25|3|5|12|18|28)\s*%/);
     matchedLines.push({ item_id:best.id, item_name:best.item_name, unit:best.unit, quantity:qty, unit_rate:Number(rate.toFixed(4)), line_amount:amount, gst_rate:gstMatch?Number(gstMatch[1]):0, confidence:bestScore });
