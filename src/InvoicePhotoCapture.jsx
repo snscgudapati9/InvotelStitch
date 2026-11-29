@@ -92,7 +92,7 @@ function parseInvoiceText(text, vendors, items) {
       const quantity=nums.length>=3?nums[nums.length-3]:nums[0];
       const unitRate=nums.length>=3?nums[nums.length-2]:nums[1];
       const gstMatch=row.match(/(\d+(?:\.\d+)?)\s*%/);
-      if(quantity>0&&unitRate>=0)matchedLines.push({item_id:match.item.id,item_name:match.item.item_name,unit:match.item.unit,description,quantity,unit_rate:Number(unitRate.toFixed(4)),line_amount:Number((quantity*unitRate).toFixed(2)),gst_rate:gstMatch?Number(gstMatch[1]):0,confidence:match.score,match_status:"MATCHED"});
+      if(quantity>0&&unitRate>=0)matchedLines.push({item_id:match.item.id,item_name:match.item.item_name,unit:match.item.unit,description,quantity,unit_rate:Number(unitRate.toFixed(4)),line_amount:Number((quantity*unitRate).toFixed(2)),gst_rate:gstMatch?Number(gstMatch[1]):0,gst_treatment:"",confidence:match.score,match_status:"MATCHED"});
     }
   }
   return { vendor_id:vendor?.id||"",vendor_name:vendor?.vendor_name||"",invoice_number:invoiceMatch?.[1]||"",invoice_date:toIsoDate(dateMatch?.[1]),invoice_total:Number.isFinite(invoiceTotal)?invoiceTotal:"",lines:matchedLines,raw_text:all };
@@ -148,7 +148,7 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
   const [selectedPoId,setSelectedPoId]=useState("");
   const [error,setError]=useState("");
   const matchedCount=useMemo(()=>result?.lines?.length||0,[result]);
-  const reviewTotal=useMemo(()=>result?.lines?.reduce((sum,line)=>sum+(Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(1+(Number(line.gst_rate)||0)/100),0)||0,[result]);
+  const reviewTotal=useMemo(()=>result?.lines?.reduce((sum,line)=>{const rate=Number(line.unit_rate)||0;const gst=Number(line.gst_rate)||0;const treatment=line.gst_treatment;const gross=treatment==="EXCLUSIVE"?rate*(1+gst/100):rate;return sum+(Number(line.quantity)||0)*gross;},0)||0,[result]);
   const duplicate=useMemo(()=>duplicateFor(result,receipts),[result,receipts]);
   const selectedPO=useMemo(()=>purchaseOrders.find(po=>po.id===selectedPoId)||null,[purchaseOrders,selectedPoId]);
   const reconciliation=useMemo(()=>{
@@ -164,11 +164,11 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
   },[selectedPO,result]);
   const poVendorMismatch=!!selectedPO&&!!result?.vendor_id&&selectedPO.vendor_id!==result.vendor_id;
   const poReconciliationBlocked=!!selectedPO&&!!result&&(poVendorMismatch||reconciliation.length!==result.lines.length||reconciliation.some(x=>!x.poLine||x.excess));
-  const canApply=!!result && !duplicate && !poReconciliationBlocked && !!result.vendor_id && !!result.invoice_number.trim() && Number(result.invoice_total)>0 && result.lines.length>0 && result.lines.every(line=>line.item_id && Number(line.quantity)>0 && Number(line.unit_rate)>=0 && Number(line.gst_rate)>=0);
+  const canApply=!!result && !duplicate && !poReconciliationBlocked && !!result.vendor_id && !!result.invoice_number.trim() && Number(result.invoice_total)>0 && result.lines.length>0 && result.lines.every(line=>line.item_id && Number(line.quantity)>0 && Number(line.unit_rate)>=0 && Number(line.gst_rate)>=0 && ["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].includes(line.gst_treatment));
   function updateResult(key,value){setResult(current=>({...current,[key]:value}));}
   function updateLine(index,key,value){setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,[key]:value}:line)}));}
   function chooseLineItem(index,itemId){const item=items.find(x=>x.id===itemId);if(!item)return;setResult(current=>({...current,lines:current.lines.map((line,i)=>i===index?{...line,item_id:item.id,item_name:item.item_name,unit:item.unit}:line)}));}
-  function addLine(){const item=items[0];if(!item)return;setResult(current=>({...current,lines:[...current.lines,{item_id:item.id,item_name:item.item_name,unit:item.unit,quantity:1,unit_rate:0,gst_rate:0,confidence:1}]}));}
+  function addLine(){const item=items[0];if(!item)return;setResult(current=>({...current,lines:[...current.lines,{item_id:item.id,item_name:item.item_name,unit:item.unit,quantity:1,unit_rate:0,gst_rate:0,gst_treatment:"",confidence:1}]}));}
   function chooseFile(next){
     setFile(next||null);setResult(null);setSelectedPoId("");setError("");setProgress("");
     if(preview)URL.revokeObjectURL(preview);
@@ -233,8 +233,9 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
           <label style={{fontSize:9,color:"#5C554E"}}>Qty<input type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={e=>updateLine(index,"quantity",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
           <label style={{fontSize:9,color:"#5C554E"}}>Rate ₹<input type="number" min="0" step="0.01" value={line.unit_rate} onChange={e=>updateLine(index,"unit_rate",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
           <label style={{fontSize:9,color:"#5C554E"}}>GST %<input type="number" min="0" max="100" step="0.1" value={line.gst_rate} onChange={e=>updateLine(index,"gst_rate",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
+          <label style={{fontSize:9,color:"#5C554E",gridColumn:"1 / -1"}}>Invoice rate GST treatment<select value={line.gst_treatment||""} onChange={e=>updateLine(index,"gst_treatment",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4,background:"#fff"}}><option value="">Confirm from invoice</option>{["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].map(x=><option key={x} value={x}>{x}</option>)}</select></label>
         </div>
-        <div style={{fontSize:10,color:"#81766A"}}>Line incl. GST: ₹{((Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(1+(Number(line.gst_rate)||0)/100)).toFixed(2)}</div>
+        <div style={{fontSize:10,color:"#81766A"}}>Line invoice value: ₹{((Number(line.quantity)||0)*(Number(line.unit_rate)||0)*(line.gst_treatment==="EXCLUSIVE"?(1+(Number(line.gst_rate)||0)/100):1)).toFixed(2)}</div>
       </div>)}
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",background:"#F1EAE0",padding:9,borderRadius:5,fontSize:11}}>
         <span>Calculated total incl. GST: <b>₹{reviewTotal.toFixed(2)}</b></span><span>Invoice: <b>₹{Number(result.invoice_total||0).toFixed(2)}</b></span>
@@ -242,7 +243,7 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
       {Math.abs(reviewTotal-Number(result.invoice_total||0))>1&&<div style={{fontSize:10,color:"#9C3B2E",display:"flex",gap:5,alignItems:"center"}}><AlertTriangle size={13}/> Difference ₹{Math.abs(reviewTotal-Number(result.invoice_total||0)).toFixed(2)}. Check discounts, freight, taxes and OCR values.</div>}
       {!canApply&&!duplicate&&<div style={{fontSize:10,color:"#9C3B2E"}}>Select supplier, enter invoice number and total, and ensure every line has an inventory item and valid quantity/rate/GST.</div>}
       <details><summary style={{fontSize:11,cursor:"pointer",color:"#5C554E"}}>Review raw OCR / PDF text</summary><textarea readOnly value={result.raw_text} rows={7} style={{width:"100%",marginTop:6,padding:8,border:"1px solid #DDD3C4",borderRadius:5,fontSize:11}}/></details>
-      <button type="button" disabled={!canApply} onClick={()=>onApply({...result,purchase_order_id:selectedPO?.id||"",lines:result.lines.map((line,index)=>{const match=reconciliation[index];return {...line,purchase_order_line_id:match?.poLine?.id||null,purchase_uom:match?.poLine?.purchase_uom||line.unit,base_uom:line.unit,base_qty:match?.poLine?.purchase_uom===line.unit?Number(line.quantity):"",open_qty:match?.remaining,quantity:Number(line.quantity),unit_rate:Number(line.unit_rate),gst_rate:Number(line.gst_rate),gst_treatment:"EXCLUSIVE"};})})} style={{border:0,borderRadius:6,padding:"9px 12px",background:canApply?"#5C7A5C":"#B7B0A6",color:"#fff",fontWeight:700,cursor:canApply?"pointer":"not-allowed"}}>Apply verified data to GRN form</button>
+      <button type="button" disabled={!canApply} onClick={()=>onApply({...result,purchase_order_id:selectedPO?.id||"",lines:result.lines.map((line,index)=>{const match=reconciliation[index];return {...line,purchase_order_line_id:match?.poLine?.id||null,purchase_uom:match?.poLine?.purchase_uom||line.unit,base_uom:line.unit,base_qty:match?.poLine?.purchase_uom===line.unit?Number(line.quantity):"",open_qty:match?.remaining,quantity:Number(line.quantity),unit_rate:Number(line.unit_rate),gst_rate:Number(line.gst_rate),gst_treatment:line.gst_treatment};})})} style={{border:0,borderRadius:6,padding:"9px 12px",background:canApply?"#5C7A5C":"#B7B0A6",color:"#fff",fontWeight:700,cursor:canApply?"pointer":"not-allowed"}}>Apply verified data to GRN form</button>
     </div>}
   </section>;
 }
