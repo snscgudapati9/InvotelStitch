@@ -17,6 +17,7 @@ export default function GoodsReceiptModule() {
   const [vendors,setVendors] = useState([]);
   const [items,setItems] = useState([]);
   const [receipts,setReceipts] = useState([]);
+  const [purchaseOrders,setPurchaseOrders] = useState([]);
   const [header,setHeader] = useState(blankHeader());
   const [lines,setLines] = useState([]);
   const [selectedItem,setSelectedItem] = useState("");
@@ -43,7 +44,13 @@ export default function GoodsReceiptModule() {
   }
   useEffect(()=>{load();},[]);
 
-  const computedTotal = useMemo(()=>lines.reduce((s,l)=>s+(Number(l.base_qty||0)*Number(l.unit_cost_inc_tax||0)),0),[lines]);
+  const computedTotal = useMemo(()=>lines.reduce((s,l)=>{
+    if(l.purchase_order_line_id){
+      const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);
+      if(poLine){const rate=Number(poLine.gst_rate||0),price=Number(poLine.unit_price||0);return s+Number(l.received_qty||0)*(poLine.gst_treatment==="EXCLUSIVE"?price*(1+rate/100):price);}
+    }
+    return s+Number(l.base_qty||0)*Number(l.unit_cost_inc_tax||0);
+  },0),[lines,purchaseOrders,header.purchase_order_id]);
   function setHeaderValue(key,value){setHeader(current=>({...current,[key]:value}));}
   function selectPurchaseOrder(id){
     const po=purchaseOrders.find(x=>x.id===id);
@@ -78,7 +85,23 @@ export default function GoodsReceiptModule() {
 
   async function saveDraft(){
     if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
-    const payload=lines.map(l=>({item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:Number(l.unit_cost_ex_tax),gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:Number(l.unit_cost_inc_tax),expiry_date:l.expiry_date||null,batch_number:l.batch_number||null}));
+    let payload;
+    try {
+      payload=lines.map(l=>{
+        let ex=Number(l.unit_cost_ex_tax),inc=Number(l.unit_cost_inc_tax);
+        if(l.purchase_order_line_id){
+          const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);
+          if(!poLine) throw new Error("Linked PO line is no longer available.");
+          const rate=Number(poLine.gst_rate||0),price=Number(poLine.unit_price||0),treatment=poLine.gst_treatment;
+          const exPurchase=treatment==="INCLUSIVE"?(rate?price/(1+rate/100):price):price;
+          const incPurchase=treatment==="EXCLUSIVE"?price*(1+rate/100):price;
+          const factor=Number(l.base_qty)/Number(l.received_qty);
+          if(!Number.isFinite(factor)||factor<=0) throw new Error("Enter a valid base quantity conversion for "+l.item_name);
+          ex=exPurchase/factor;inc=incPurchase/factor;
+        }
+        return {purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:ex,gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:inc,expiry_date:l.expiry_date||null,batch_number:l.batch_number||null};
+      });
+    } catch(e) { setMessage(e.message); return; }
     if(payload.some(l=>!Number.isFinite(l.received_qty)||l.received_qty<=0||!Number.isFinite(l.base_qty)||l.base_qty<=0||!Number.isFinite(l.unit_cost_ex_tax)||l.unit_cost_ex_tax<0||!Number.isFinite(l.unit_cost_inc_tax)||l.unit_cost_inc_tax<0)){setMessage("Check quantities and unit costs. Quantities must be positive and costs cannot be negative.");return;}
     setBusy("save");setMessage("");
     const {data,error}=await supabase.rpc("create_goods_receipt",{p_header:{...header,received_at:new Date(header.received_at).toISOString(),invoice_total:Number(header.invoice_total)},p_lines:payload});
