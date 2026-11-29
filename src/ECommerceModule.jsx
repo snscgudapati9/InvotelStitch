@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient.js";
 import StaffAccessManagement from "./StaffAccessManagement.jsx";
+import StoreManagerIndentReview from "./StoreManagerIndentReview.jsx";
 import { Search, ShoppingCart, PackageSearch, Plus, Minus, RefreshCw, ShieldCheck, LogOut } from "lucide-react";
 
 const OWNER_EMAIL = "saichandgudapati@gmail.com";
@@ -169,6 +170,7 @@ export default function ECommerceModule() {
       </section>
       {message && <div role="status" style={{ background: "#F1EAE0", borderRadius: 6, padding: 11, color: "#5C554E", fontSize: 13 }}>{message}</div>}
       {(session.user?.email || "").toLowerCase() === OWNER_EMAIL && <StaffAccessManagement />}
+      <StoreManagerIndentReview />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10 }}>
         {[["ACTIVE PRODUCTS", items.length], ["CATEGORIES", categories.length - 1], ["DEPARTMENTS", departments.length - 1], ["REQUEST BASKET", cartCount]].map(([label,value]) => (
           <div key={label} style={{ background: "#FFFCF7", border: "1px solid #DDD3C4", borderRadius: 8, padding: 14 }}>
