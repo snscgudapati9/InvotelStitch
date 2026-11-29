@@ -6,14 +6,18 @@ const OWNER_EMAIL = "saichandgudapati@gmail.com";
 const input = { width: "100%", padding: "8px 10px", border: "1px solid #DDD3C4", borderRadius: 6, background: "#FFFCF7", color: "#262220", fontSize: 12 };
 const btn = { border: 0, borderRadius: 6, padding: "8px 11px", cursor: "pointer", fontWeight: 650, fontSize: 12 };
 const today = new Date().toISOString().slice(0,10);
-const blankHeader = { vendor_id: "", invoice_number: "", invoice_date: today, received_at: new Date().toISOString(), invoice_total: "", due_date: "", payment_reminder_date: "", notes: "" };
+function localDateTimeValue(date = new Date()) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0,16);
+}
+const blankHeader = () => ({ vendor_id: "", invoice_number: "", invoice_date: today, received_at: localDateTimeValue(), invoice_total: "", due_date: "", payment_reminder_date: "", notes: "" });
 
 export default function GoodsReceiptModule() {
   const [email,setEmail] = useState("");
   const [vendors,setVendors] = useState([]);
   const [items,setItems] = useState([]);
   const [receipts,setReceipts] = useState([]);
-  const [header,setHeader] = useState(blankHeader);
+  const [header,setHeader] = useState(blankHeader());
   const [lines,setLines] = useState([]);
   const [selectedItem,setSelectedItem] = useState("");
   const [message,setMessage] = useState("");
@@ -57,9 +61,9 @@ export default function GoodsReceiptModule() {
     const payload=lines.map(l=>({item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:Number(l.unit_cost_ex_tax),gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:Number(l.unit_cost_inc_tax),expiry_date:l.expiry_date||null,batch_number:l.batch_number||null}));
     if(payload.some(l=>!Number.isFinite(l.received_qty)||l.received_qty<=0||!Number.isFinite(l.base_qty)||l.base_qty<=0||!Number.isFinite(l.unit_cost_ex_tax)||l.unit_cost_ex_tax<0||!Number.isFinite(l.unit_cost_inc_tax)||l.unit_cost_inc_tax<0)){setMessage("Check quantities and unit costs. Quantities must be positive and costs cannot be negative.");return;}
     setBusy("save");setMessage("");
-    const {data,error}=await supabase.rpc("create_goods_receipt",{p_header:{...header,invoice_total:Number(header.invoice_total)},p_lines:payload});
+    const {data,error}=await supabase.rpc("create_goods_receipt",{p_header:{...header,received_at:new Date(header.received_at).toISOString(),invoice_total:Number(header.invoice_total)},p_lines:payload});
     if(error)setMessage("Draft GRN creation failed: "+error.message);
-    else {setMessage("Draft GRN created. Stock has not changed. Review it below and post when invoice and received quantities are verified.");setHeader({...blankHeader,received_at:new Date().toISOString()});setLines([]);await load();}
+    else {setMessage("Draft GRN created. Stock has not changed. Review it below and post when invoice and received quantities are verified.");setHeader(blankHeader());setLines([]);await load();}
     setBusy("");
   }
   async function postReceipt(receipt){
