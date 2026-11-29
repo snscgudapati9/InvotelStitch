@@ -90,7 +90,7 @@ export default function GoodsReceiptModule() {
 
   function applyExtractedInvoice(data){
     setHeader(current=>({...current,purchase_order_id:data.purchase_order_id||"",vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
-    setLines((data.lines||[]).map(l=>({key:crypto.randomUUID(),purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.purchase_uom||l.unit,base_qty:l.base_qty===""?"":String(l.base_qty??l.quantity),base_uom:l.base_uom||l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:"",open_qty:l.open_qty})));
+    setLines((data.lines||[]).map(l=>{const treatment=l.gst_treatment||"";const rate=Number(l.unit_rate)||0;const gst=Number(l.gst_rate)||0;const inclusive=treatment==="INCLUSIVE"||treatment==="EXEMPT"||treatment==="NIL";return {key:crypto.randomUUID(),purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.purchase_uom||l.unit,base_qty:l.base_qty===""?"":String(l.base_qty??l.quantity),base_uom:l.base_uom||l.unit,unit_cost_ex_tax:treatment==="INCLUSIVE"?String(rate/(1+gst/100)):String(rate),gst_rate:String(gst),gst_treatment:treatment,unit_cost_inc_tax:String(inclusive?rate:rate*(1+gst/100)),expiry_date:"",batch_number:"",open_qty:l.open_qty};}));
     setMessage("OCR data applied. Verify supplier, invoice details, every quantity, UOM, rate and GST before saving the draft.");
   }
 
@@ -107,6 +107,7 @@ export default function GoodsReceiptModule() {
         if(!poLine||Number(line.received_qty)>remaining+0.000001){setMessage("PO quantity exceeded for "+line.item_name+". Remaining: "+remaining+" "+(poLine?.purchase_uom||"units")+".");return;}
       }
     }
+    if(lines.some(l=>!["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].includes(l.gst_treatment))){setMessage("Confirm the GST treatment for every invoice line before saving.");return;}
     if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
     let payload;
     try {
