@@ -10,38 +10,92 @@ function toIsoDate(value) {
   const year = m[3].length === 2 ? "20" + m[3] : m[3];
   return year + "-" + m[2].padStart(2,"0") + "-" + m[1].padStart(2,"0");
 }
+function matchInventoryItem(description, items) {
+  const clean = norm(description);
+  const stop = new Set(["the","and","for","with","from","pcs","piece","pieces","pack","size","kg","gm","gms","ltr","litre","litres","ml","nos"]);
+  const tokens = clean.split(" ").filter(w=>w.length>1&&!stop.has(w));
+  let best = null, bestScore = 0;
+  for (const item of items) {
+    const name = norm(item.item_name);
+    const code = norm(item.item_code);
+    if (!name) continue;
+    if (clean.includes(name) || (code && clean.includes(code))) return {item,score:1};
+    const words = name.split(" ").filter(w=>w.length>1&&!stop.has(w));
+    if (!words.length) continue;
+    const matched = words.filter(w=>tokens.some(t=>t===w||t.startsWith(w)||w.startsWith(t))).length;
+    const score = matched / words.length;
+    if (score > bestScore) { best=item; bestScore=score; }
+  }
+  return bestScore>=0.45?{item:best,score:bestScore}:{item:null,score:0};
+}
 function parseInvoiceText(text, vendors, items) {
   const rows = String(text || "").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const all = rows.join("\n");
   const vendor = vendors.find(v => norm(all).includes(norm(v.vendor_name)) || (v.gstin && all.toUpperCase().includes(v.gstin.toUpperCase())));
-  const invoiceMatch = all.match(/(?:invoice|bill)\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i);
-  const dateMatch = all.match(/(?:invoice\s*date|bill\s*date|date)\s*[:\-]?\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i) || all.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\b/);
-  const totalMatch = all.match(/(?:grand\s*total|invoice\s*total|net\s*amount|amount\s*payable|total\s*amount|bill\s*total)\s*[:₹ ]*([\d,]+(?:\.\d{1,2})?)/i);
-  const invoiceTotal = totalMatch ? Number(totalMatch[1].replace(/,/g,"")) : null;
+  const invoiceMatch = all.match(/invoice\s*(?:number|no\.?|#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i) || all.match(/bill\s*(?:number|no\.?|#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i);
+  const dateMatch = all.match(/(?:invoice\s*date|bill\s*date)\s*[:\-]?\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i) || all.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\b/);
+  const invoiceValue = all.match(/invoice\s*value\s*[:₹ ]*([\d,]+(?:\.\d{1,2})?)/i);
+  const labelledTotal = all.match(/(?:grand\s*total|invoice\s*total|amount\s*payable|total\s*amount|bill\s*total)\s*[:₹ ]*([\d,]+(?:\.\d{1,2})?)/i);
+  const totalRow = rows.find(row=>/^total\s*:/i.test(row));
+  const totalRowNumbers = totalRow?[...totalRow.matchAll(/\d+(?:,\d{3})*(?:\.\d{1,2})?/g)].map(m=>Number(m[0].replace(/,/g,""))):[];
+  const invoiceTotal = invoiceValue?Number(invoiceValue[1].replace(/,/g,"")):labelledTotal?Number(labelledTotal[1].replace(/,/g,"")):totalRowNumbers.length?totalRowNumbers[totalRowNumbers.length-1]:null;
+
   const matchedLines = [];
-  for (const row of rows) {
-    const clean = norm(row);
-    if (!clean || /subtotal|grand total|invoice total|taxable|cgst|sgst|igst|round off|amount payable|hsn|description|quantity|qty\s+rate/i.test(row)) continue;
-    const nums = [...row.matchAll(/\d+(?:,\d{3})*(?:\.\d{1,4})?/g)].map(m=>Number(m[0].replace(/,/g,""))).filter(Number.isFinite);
-    if (nums.length < 2) continue;
-    let best = null, bestScore = 0;
-    for (const item of items) {
-      const name = norm(item.item_name);
-      if (!name) continue;
-      const words = name.split(" ").filter(w=>w.length>2);
-      const score = words.length ? words.filter(w=>clean.includes(w)).length / words.length : 0;
-      if (clean.includes(name)) { best=item; bestScore=1; break; }
-      if (score > bestScore) { best=item; bestScore=score; }
+  const consumed = new Set();
+  for (let i=0;i<rows.length;i++) {
+    const startMatch=rows[i].match(/^(\d{1,3})[.)]?\s+(.{3,})$/);
+    if(!startMatch || /^(?:sl|s no|description|subtotal|total|page)\b/i.test(rows[i])) continue;
+    let amountIndex=-1, nums=[], amountRow="";
+    for(let j=i;j<Math.min(rows.length,i+7);j++){
+      const candidate=rows[j];
+      const values=[...candidate.matchAll(/\d+(?:,\d{3})*(?:\.\d{1,4})?/g)].map(m=>Number(m[0].replace(/,/g,""))).filter(Number.isFinite);
+      if((candidate.includes("₹")||/%\s*(?:IGST|CGST|SGST)?/i.test(candidate))&&values.length>=4){
+        amountIndex=j;nums=values;amountRow=candidate;break;
+      }
+      if(j>i && /^(?:TOTAL|HSN|GSTIN|Amount in Words)/i.test(candidate))break;
     }
-    if (!best || bestScore < 0.45) continue;
-    const qty = nums.length >= 3 ? nums[nums.length-3] : nums[nums.length-2];
-    const amount = nums[nums.length-1];
-    const rate = nums.length >= 3 ? nums[nums.length-2] : (qty > 0 ? amount / qty : 0);
-    if (!(qty > 0) || !(rate >= 0)) continue;
-    const gstMatch = row.match(/(0|0\.1|0\.25|3|5|12|18|28)\s*%/);
-    matchedLines.push({ item_id:best.id, item_name:best.item_name, unit:best.unit, quantity:qty, unit_rate:Number(rate.toFixed(4)), line_amount:amount, gst_rate:gstMatch?Number(gstMatch[1]):0, confidence:bestScore });
+    if(amountIndex<0)continue;
+    const description=rows.slice(i,amountIndex).join(" ").replace(/^\d{1,3}[.)]?\s*/,"").replace(/\s+/g," ").trim();
+    const gstMatch=amountRow.match(/(\d+(?:\.\d+)?)\s*%\s*(?:IGST|CGST|SGST)?/i);
+    const quantity=nums[1];
+    const unitRate=nums[0];
+    const lineNet=nums[2];
+    const lineTotal=nums[nums.length-1];
+    if(!(quantity>0)||!(unitRate>=0))continue;
+    const match=matchInventoryItem(description,items);
+    matchedLines.push({
+      item_id:match.item?.id||"",
+      item_name:match.item?.item_name||description,
+      unit:match.item?.unit||"",
+      description,
+      quantity,
+      unit_rate:Number(unitRate.toFixed(4)),
+      line_amount:Number((lineNet||quantity*unitRate).toFixed(2)),
+      line_total:Number(lineTotal.toFixed(2)),
+      gst_rate:gstMatch?Number(gstMatch[1]):0,
+      confidence:match.score,
+      match_status:match.item?"MATCHED":"NEEDS_ITEM_MATCH"
+    });
+    for(let j=i;j<=amountIndex;j++)consumed.add(j);
+    i=amountIndex;
   }
-  return { vendor_id:vendor?.id || "", vendor_name:vendor?.vendor_name || "", invoice_number:invoiceMatch?.[1] || "", invoice_date:toIsoDate(dateMatch?.[1]), invoice_total:Number.isFinite(invoiceTotal)?invoiceTotal:"", lines:matchedLines, raw_text:all };
+  // Fallback for compact invoices where each item and its values share one row.
+  if(!matchedLines.length){
+    for(const row of rows){
+      const clean=norm(row);
+      if(!clean||/subtotal|grand total|invoice total|taxable|cgst|sgst|igst|round off|amount payable|hsn|description|quantity|qty\s+rate/i.test(row))continue;
+      const nums=[...row.matchAll(/\d+(?:,\d{3})*(?:\.\d{1,4})?/g)].map(m=>Number(m[0].replace(/,/g,""))).filter(Number.isFinite);
+      if(nums.length<3)continue;
+      const description=row.replace(/[₹]?\s*\d[\d,]*(?:\.\d+)?/g," ").replace(/\s+/g," ").trim();
+      const match=matchInventoryItem(description,items);
+      if(!match.item)continue;
+      const quantity=nums.length>=3?nums[nums.length-3]:nums[0];
+      const unitRate=nums.length>=3?nums[nums.length-2]:nums[1];
+      const gstMatch=row.match(/(\d+(?:\.\d+)?)\s*%/);
+      if(quantity>0&&unitRate>=0)matchedLines.push({item_id:match.item.id,item_name:match.item.item_name,unit:match.item.unit,description,quantity,unit_rate:Number(unitRate.toFixed(4)),line_amount:Number((quantity*unitRate).toFixed(2)),gst_rate:gstMatch?Number(gstMatch[1]):0,confidence:match.score,match_status:"MATCHED"});
+    }
+  }
+  return { vendor_id:vendor?.id||"",vendor_name:vendor?.vendor_name||"",invoice_number:invoiceMatch?.[1]||"",invoice_date:toIsoDate(dateMatch?.[1]),invoice_total:Number.isFinite(invoiceTotal)?invoiceTotal:"",lines:matchedLines,raw_text:all };
 }
 function loadScript(src, attribute) {
   return new Promise((resolve,reject)=>{
@@ -144,12 +198,13 @@ export default function InvoicePhotoCapture({ vendors=[], items=[], receipts=[],
       </div>
       {result.lines.map((line,index)=><div key={index} style={{border:"1px solid #DDD3C4",borderRadius:6,padding:9,display:"grid",gap:7}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <b style={{fontSize:11,color:"#262220"}}>Invoice line {index+1} {line.confidence<0.7?"· Check match":""}</b>
+          <b style={{fontSize:11,color:"#262220"}}>Invoice line {index+1} {line.match_status==="NEEDS_ITEM_MATCH"?"· Select Item Master match":line.confidence<0.7?"· Check match":""}</b>
           <button type="button" onClick={()=>setResult(current=>({...current,lines:current.lines.filter((_,i)=>i!==index)}))} style={{border:0,background:"#F7E9E5",color:"#9C3B2E",padding:"4px 7px",borderRadius:4,fontSize:10}}>Remove</button>
         </div>
         <select value={line.item_id} onChange={e=>chooseLineItem(index,e.target.value)} style={{width:"100%",padding:7,border:"1px solid #DDD3C4",borderRadius:5,background:"#fff",fontSize:11}}>
           <option value="">Select inventory item</option>{items.map(item=><option key={item.id} value={item.id}>{item.item_name} · {item.unit}</option>)}
         </select>
+        {line.description&&<div style={{fontSize:10,color:"#81766A"}}>Invoice description: {line.description}</div>}
         <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6}}>
           <label style={{fontSize:9,color:"#5C554E"}}>Qty<input type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={e=>updateLine(index,"quantity",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
           <label style={{fontSize:9,color:"#5C554E"}}>Rate ₹<input type="number" min="0" step="0.01" value={line.unit_rate} onChange={e=>updateLine(index,"unit_rate",e.target.value)} style={{width:"100%",padding:6,border:"1px solid #DDD3C4",borderRadius:4}}/></label>
