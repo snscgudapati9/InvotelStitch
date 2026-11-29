@@ -19,6 +19,8 @@ export default function GoodsReceiptModule() {
   const [items,setItems] = useState([]);
   const [receipts,setReceipts] = useState([]);
   const [purchaseOrders,setPurchaseOrders] = useState([]);
+  const [varianceReviews,setVarianceReviews] = useState([]);
+  const [varianceReason,setVarianceReason] = useState({});
   const [header,setHeader] = useState(blankHeader());
   const [lines,setLines] = useState([]);
   const [selectedItem,setSelectedItem] = useState("");
@@ -32,26 +34,21 @@ export default function GoodsReceiptModule() {
     const signedEmail = (auth?.user?.email || "").toLowerCase();
     setEmail(signedEmail);
     if(authError || signedEmail !== OWNER_EMAIL) { setLoading(false); return; }
-    const [v,i,g,po] = await Promise.all([
+    const [v,i,g,po,vr] = await Promise.all([
       supabase.from("vendors").select("id,vendor_code,vendor_name,active_status").eq("active_status","ACTIVE").order("vendor_name"),
       supabase.from("items").select("id,item_code,item_name,unit,active_status,track_expiry").eq("active_status","ACTIVE").order("item_name"),
       supabase.from("goods_receipts").select("id,grn_number,vendor_id,purchase_order_id,received_at,invoice_number,invoice_date,invoice_total,status,due_date,payment_reminder_date,vendors(vendor_name),purchase_orders(po_number),vendor_payments(amount),goods_receipt_lines(id,item_id,base_qty,base_uom,unit_cost_inc_tax,items(item_name))").order("created_at",{ascending:false}).limit(100),
-      supabase.from("purchase_orders").select("id,po_number,vendor_id,status,vendors(vendor_name),purchase_order_lines(id,item_id,ordered_qty,received_qty,purchase_uom,unit_price,gst_rate,gst_treatment,items(item_name,unit))").in("status",["APPROVED","PARTIALLY_RECEIVED"]).order("created_at",{ascending:false})
+      supabase.from("purchase_orders").select("id,po_number,vendor_id,status,vendors(vendor_name),purchase_order_lines(id,item_id,ordered_qty,received_qty,purchase_uom,unit_price,gst_rate,gst_treatment,items(item_name,unit))").in("status",["APPROVED","PARTIALLY_RECEIVED"]).order("created_at",{ascending:false}),
+      supabase.from("supplier_invoice_variance_reviews").select("*").order("created_at",{ascending:false}).limit(200)
     ]);
-    const err = v.error || i.error || g.error || po.error;
+    const err = v.error || i.error || g.error || po.error || vr.error;
     if(err) setMessage("Goods Receipt data load failed: "+err.message);
-    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); setPurchaseOrders(po.data||[]); }
+    else { setVendors(v.data||[]); setItems(i.data||[]); setReceipts(g.data||[]); setPurchaseOrders(po.data||[]); setVarianceReviews(vr.data||[]); }
     setLoading(false);
   }
   useEffect(()=>{load();},[]);
 
-  const computedTotal = useMemo(()=>lines.reduce((s,l)=>{
-    if(l.purchase_order_line_id){
-      const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);
-      if(poLine){const rate=Number(poLine.gst_rate||0),price=Number(poLine.unit_price||0);return s+Number(l.received_qty||0)*(poLine.gst_treatment==="EXCLUSIVE"?price*(1+rate/100):price);}
-    }
-    return s+Number(l.base_qty||0)*Number(l.unit_cost_inc_tax||0);
-  },0),[lines,purchaseOrders,header.purchase_order_id]);
+  const computedTotal = useMemo(()=>lines.reduce((s,l)=>s+Number(l.received_qty||0)*Number(l.unit_cost_inc_tax||0),0),[lines]);
   function setHeaderValue(key,value){setHeader(current=>({...current,[key]:value}));}
   function selectPurchaseOrder(id){
     const po=purchaseOrders.find(x=>x.id===id);
@@ -93,7 +90,7 @@ export default function GoodsReceiptModule() {
 
   function applyExtractedInvoice(data){
     setHeader(current=>({...current,purchase_order_id:data.purchase_order_id||"",vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
-    setLines((data.lines||[]).map(l=>({key:crypto.randomUUID(),purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.purchase_uom||l.unit,base_qty:l.base_qty===""?"":String(l.base_qty??l.quantity),base_uom:l.base_uom||l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:"",open_qty:l.open_qty})));
+    setLines((data.lines||[]).map(l=>{const treatment=l.gst_treatment||"";const rate=Number(l.unit_rate)||0;const gst=Number(l.gst_rate)||0;const inclusive=treatment==="INCLUSIVE"||treatment==="EXEMPT"||treatment==="NIL";return {key:crypto.randomUUID(),purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.purchase_uom||l.unit,base_qty:l.base_qty===""?"":String(l.base_qty??l.quantity),base_uom:l.base_uom||l.unit,unit_cost_ex_tax:treatment==="INCLUSIVE"?String(rate/(1+gst/100)):String(rate),gst_rate:String(gst),gst_treatment:treatment,unit_cost_inc_tax:String(inclusive?rate:rate*(1+gst/100)),expiry_date:"",batch_number:"",open_qty:l.open_qty};}));
     setMessage("OCR data applied. Verify supplier, invoice details, every quantity, UOM, rate and GST before saving the draft.");
   }
 
@@ -110,6 +107,7 @@ export default function GoodsReceiptModule() {
         if(!poLine||Number(line.received_qty)>remaining+0.000001){setMessage("PO quantity exceeded for "+line.item_name+". Remaining: "+remaining+" "+(poLine?.purchase_uom||"units")+".");return;}
       }
     }
+    if(lines.some(l=>!["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].includes(l.gst_treatment))){setMessage("Confirm the GST treatment for every invoice line before saving.");return;}
     if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
     let payload;
     try {
@@ -118,14 +116,14 @@ export default function GoodsReceiptModule() {
         if(l.purchase_order_line_id){
           const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);
           if(!poLine) throw new Error("Linked PO line is no longer available.");
-          const rate=Number(poLine.gst_rate||0),price=Number(poLine.unit_price||0),treatment=poLine.gst_treatment;
-          const exPurchase=treatment==="INCLUSIVE"?(rate?price/(1+rate/100):price):price;
-          const incPurchase=treatment==="EXCLUSIVE"?price*(1+rate/100):price;
           const factor=Number(l.base_qty)/Number(l.received_qty);
           if(!Number.isFinite(factor)||factor<=0) throw new Error("Enter a valid base quantity conversion for "+l.item_name);
-          ex=exPurchase/factor;inc=incPurchase/factor;
+          // Keep actual supplier invoice rate; database records PO price variance for Owner review.
         }
-        return {purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:ex,gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:inc,expiry_date:l.expiry_date||null,batch_number:l.batch_number||null};
+        const factor=Number(l.base_qty)/Number(l.received_qty);
+        if(!Number.isFinite(factor)||factor<=0) throw new Error("Enter a valid base quantity conversion for "+l.item_name);
+        // UI rates are per purchase UOM; GRN/FIFO stores cost per base UOM.
+        return {purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,received_qty:Number(l.received_qty),purchase_uom:l.purchase_uom,base_qty:Number(l.base_qty),base_uom:l.base_uom,unit_cost_ex_tax:ex/factor,gst_rate:Number(l.gst_rate),gst_treatment:l.gst_treatment,unit_cost_inc_tax:inc/factor,expiry_date:l.expiry_date||null,batch_number:l.batch_number||null};
       });
     } catch(e) { setMessage(e.message); return; }
     if(payload.some(l=>!Number.isFinite(l.received_qty)||l.received_qty<=0||!Number.isFinite(l.base_qty)||l.base_qty<=0||!Number.isFinite(l.unit_cost_ex_tax)||l.unit_cost_ex_tax<0||!Number.isFinite(l.unit_cost_inc_tax)||l.unit_cost_inc_tax<0)){setMessage("Check quantities and unit costs. Quantities must be positive and costs cannot be negative.");return;}
@@ -175,12 +173,12 @@ export default function GoodsReceiptModule() {
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b style={{fontSize:12,color:"#262220"}}>{index+1}. {l.item_name}</b><button onClick={()=>removeLine(l.key)} style={{...btn,background:"#F7E9E5",color:"#9C3B2E",padding:6}}><Trash2 size={13}/></button></div>
         {l.purchase_order_line_id&&(()=>{const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);return poLine?<div style={{fontSize:10,color:Number(l.received_qty)>Math.max(0,Number(poLine.ordered_qty)-Number(poLine.received_qty||0))+0.000001?"#9C3B2E":"#426342"}}>PO: Ordered {poLine.ordered_qty} · Previously received {poLine.received_qty||0} · Remaining {Math.max(0,Number(poLine.ordered_qty)-Number(poLine.received_qty||0))} · This invoice {l.received_qty}</div>:null;})()}
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:7}}>
-          {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input disabled={!!l.purchase_order_line_id&&key.includes("cost")} type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} max={key==="received_qty"&&l.open_qty?l.open_qty:undefined} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3,opacity:!!l.purchase_order_line_id&&key.includes("cost")?0.65:1}}/></label>)}
+          {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST / purchase UOM (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST / purchase UOM (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input disabled={false} type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} max={key==="received_qty"&&l.open_qty?l.open_qty:undefined} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3,opacity:1}}/></label>)}
           <label style={{fontSize:10,color:"#81766A"}}>GST treatment<select value={l.gst_treatment} onChange={e=>updateLine(l.key,"gst_treatment",e.target.value)} style={{...input,marginTop:3}}>{["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].map(x=><option key={x}>{x}</option>)}</select></label>
         </div>
       </div>)}
       {lines.length>0&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",background:"#F1EAE0",padding:10,borderRadius:6}}>
-        <div style={{fontSize:12,color:"#5C554E"}}>Calculated line total: <b>₹{computedTotal.toFixed(2)}</b>{header.purchase_order_id&&<span> · Linked PO quantity is checked again at posting</span>}</div>
+        <div style={{fontSize:12,color:"#5C554E"}}>Calculated invoice total (received qty × purchase-UOM rate): <b>₹{computedTotal.toFixed(2)}</b>{header.purchase_order_id&&<span> · Linked PO quantity is checked again at posting</span>}</div>
         <button onClick={applyHeaderTotal} style={{...btn,background:"#fff",color:"#262220"}}>Use as invoice total</button>
       </div>}
       <div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy==="save"||!lines.length} onClick={saveDraft} style={{...btn,background:"#5C7A5C",color:"#fff"}}>{busy==="save"?"Saving…":"Save Goods Receipt Draft"}</button></div>
@@ -198,7 +196,13 @@ export default function GoodsReceiptModule() {
           <div>Due date<br/><b style={{color:"#262220"}}>{r.due_date||"—"}</b></div>
         </div>
         <div style={{fontSize:11,color:"#5C554E"}}>{r.purchase_orders?.po_number&&<b>{r.purchase_orders.po_number} · </b>}{(r.goods_receipt_lines||[]).length} lines · {(r.goods_receipt_lines||[]).map(l=>l.items?.item_name||"Item").join(", ")}</div>
-        {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
+        {varianceReviews.some(x=>x.goods_receipt_id===r.id)&&<div style={{border:"1px solid #D7B98A",borderRadius:6,padding:9,display:"grid",gap:7}}>
+          <b style={{fontSize:11,color:"#9C3B2E"}}>PO price variance · Owner review</b>
+          {varianceReviews.filter(x=>x.goods_receipt_id===r.id).map(x=><div key={x.id} style={{fontSize:11,color:"#5C554E"}}>{x.item_name_snapshot} · PO ₹{Number(x.po_unit_price_ex_tax).toFixed(4)} vs Invoice ₹{Number(x.invoice_unit_price_ex_tax).toFixed(4)} · Difference {Number(x.variance_percent).toFixed(2)}% · Qty {x.received_qty} · {x.status}</div>)}
+          {varianceReviews.some(x=>x.goods_receipt_id===r.id&&x.status==="PENDING")&&<><textarea rows={2} value={varianceReason[r.id]||""} onChange={e=>setVarianceReason(s=>({...s,[r.id]:e.target.value}))} placeholder="Owner reason for accepting this invoice price" style={input}/><button disabled={busy===r.id||!(varianceReason[r.id]||"").trim()} onClick={async()=>{setBusy(r.id);const {error}=await supabase.rpc("approve_supplier_invoice_variance",{p_receipt_id:r.id,p_reason:varianceReason[r.id]});setMessage(error?"Variance approval failed: "+error.message:"Invoice price variance approved by Owner.");if(!error)await load();setBusy("");}} style={{...btn,background:"#9C3B2E",color:"#fff"}}>Approve invoice variance</button></>}
+          {varianceReviews.filter(x=>x.goods_receipt_id===r.id).every(x=>x.status==="APPROVED")&&<div style={{fontSize:11,color:"#426342"}}>Approved by {varianceReviews.find(x=>x.goods_receipt_id===r.id)?.approved_by}</div>}
+        </div>}
+        {r.status==="DRAFT"&&<div style={{display:"flex",justifyContent:"flex-end"}}><button disabled={busy===r.id||varianceReviews.some(x=>x.goods_receipt_id===r.id&&x.status==="PENDING")} onClick={()=>postReceipt(r)} style={{...btn,background:"#5C7A5C",color:"#fff",display:"inline-flex",gap:6,alignItems:"center"}}><PackageCheck size={13}/>{busy===r.id?"Posting…":"Verify & post to FIFO stock"}</button></div>}
       </article>;
     })}
     {!receipts.length&&<div style={{padding:22,textAlign:"center",color:"#81766A",border:"1px dashed #DDD3C4",borderRadius:8,fontSize:12}}>No Goods Receipts recorded yet.</div>}
