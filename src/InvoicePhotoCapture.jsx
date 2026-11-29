@@ -15,7 +15,7 @@ function parseInvoiceText(text, vendors, items) {
   const vendor = vendors.find(v => norm(all).includes(norm(v.vendor_name)) || (v.gstin && all.toUpperCase().includes(v.gstin.toUpperCase())));
   const invoiceMatch = all.match(/(?:invoice|bill)\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i);
   const dateMatch = all.match(/(?:invoice\s*date|bill\s*date|date)\s*[:\-]?\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i) || all.match(/\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\b/);
-  const totalMatch = all.match(/(?:grand\s*total|invoice\s*total|net\s*amount|amount\s*payable|total\s*amount|bill\s*total)\s*[:₹ ]*([\d,]+\.\d{2})/i);
+  const totalMatch = all.match(/(?:grand\s*total|invoice\s*total|net\s*amount|amount\s*payable|total\s*amount|bill\s*total)\s*[:₹ ]*([\d,]+(?:\.\d{1,2})?)/i);
   const invoiceTotal = totalMatch ? Number(totalMatch[1].replace(/,/g,"")) : null;
   const matchedLines = [];
   for (const row of rows) {
