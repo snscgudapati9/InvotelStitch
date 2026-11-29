@@ -92,12 +92,24 @@ export default function GoodsReceiptModule() {
   function applyHeaderTotal(){setHeaderValue("invoice_total",computedTotal.toFixed(2));}
 
   function applyExtractedInvoice(data){
-    setHeader(current=>({...current,purchase_order_id:"",vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
-    setLines((data.lines||[]).map(l=>({key:crypto.randomUUID(),purchase_order_line_id:null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.unit,base_qty:String(l.quantity),base_uom:l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:""})));
+    setHeader(current=>({...current,purchase_order_id:data.purchase_order_id||"",vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
+    setLines((data.lines||[]).map(l=>({key:crypto.randomUUID(),purchase_order_line_id:l.purchase_order_line_id||null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.purchase_uom||l.unit,base_qty:l.base_qty===""?"":String(l.base_qty??l.quantity),base_uom:l.base_uom||l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:"",open_qty:l.open_qty})));
     setMessage("OCR data applied. Verify supplier, invoice details, every quantity, UOM, rate and GST before saving the draft.");
   }
 
   async function saveDraft(){
+    if(header.purchase_order_id){
+      const po=purchaseOrders.find(x=>x.id===header.purchase_order_id);
+      if(!po||po.vendor_id!==header.vendor_id){setMessage("Linked PO is unavailable or supplier does not match.");return;}
+      const linked=lines.filter(l=>l.purchase_order_line_id);
+      if(linked.length!==lines.length){setMessage("Every invoice line must be matched to a line on the selected PO. Remove unmatched lines or use a manual GRN.");return;}
+      if(new Set(linked.map(l=>l.purchase_order_line_id)).size!==linked.length){setMessage("The same PO line is used more than once. Combine duplicate invoice lines before saving.");return;}
+      for(const line of linked){
+        const poLine=po.purchase_order_lines.find(x=>x.id===line.purchase_order_line_id);
+        const remaining=poLine?Math.max(0,Number(poLine.ordered_qty)-Number(poLine.received_qty||0)):0;
+        if(!poLine||Number(line.received_qty)>remaining+0.000001){setMessage("PO quantity exceeded for "+line.item_name+". Remaining: "+remaining+" "+(poLine?.purchase_uom||"units")+".");return;}
+      }
+    }
     if(!header.vendor_id || !header.invoice_number.trim() || !header.invoice_total || lines.length===0){setMessage("Supplier, invoice number, invoice total and at least one line are required.");return;}
     let payload;
     try {
@@ -141,7 +153,7 @@ export default function GoodsReceiptModule() {
       <button onClick={load} style={{...btn,background:"#F1EAE0",color:"#262220",display:"inline-flex",gap:6,alignItems:"center"}}><RefreshCw size={13}/>Refresh</button>
     </div>
     {message&&<div role="status" style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:12}}>{message}</div>}
-    <InvoicePhotoCapture vendors={vendors} items={items} receipts={receipts} onApply={applyExtractedInvoice}/>
+    <InvoicePhotoCapture vendors={vendors} items={items} receipts={receipts} purchaseOrders={purchaseOrders} onApply={applyExtractedInvoice}/>
     <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
       <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
@@ -161,6 +173,7 @@ export default function GoodsReceiptModule() {
       </div>
       {lines.map((l,index)=><div key={l.key} style={{border:"1px solid #EEE6DA",borderRadius:7,padding:10,display:"grid",gap:8}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b style={{fontSize:12,color:"#262220"}}>{index+1}. {l.item_name}</b><button onClick={()=>removeLine(l.key)} style={{...btn,background:"#F7E9E5",color:"#9C3B2E",padding:6}}><Trash2 size={13}/></button></div>
+        {l.purchase_order_line_id&&(()=>{const poLine=purchaseOrders.find(po=>po.id===header.purchase_order_id)?.purchase_order_lines?.find(x=>x.id===l.purchase_order_line_id);return poLine?<div style={{fontSize:10,color:Number(l.received_qty)>Math.max(0,Number(poLine.ordered_qty)-Number(poLine.received_qty||0))+0.000001?"#9C3B2E":"#426342"}}>PO: Ordered {poLine.ordered_qty} · Previously received {poLine.received_qty||0} · Remaining {Math.max(0,Number(poLine.ordered_qty)-Number(poLine.received_qty||0))} · This invoice {l.received_qty}</div>:null;})()}
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:7}}>
           {[["Received qty","received_qty"],["Purchase UOM","purchase_uom"],["Base qty","base_qty"],["Base UOM","base_uom"],["Unit cost ex GST (₹)","unit_cost_ex_tax"],["GST %","gst_rate"],["Unit cost incl GST (₹)","unit_cost_inc_tax"],["Batch no.","batch_number"],["Expiry date","expiry_date"]].map(([label,key])=><label key={key} style={{fontSize:10,color:"#81766A"}}>{label}<input disabled={!!l.purchase_order_line_id&&key.includes("cost")} type={key==="expiry_date"?"date":key.includes("qty")||key.includes("cost")||key==="gst_rate"?"number":"text"} min={key.includes("qty")?"0.0001":key.includes("cost")?"0":"0"} max={key==="received_qty"&&l.open_qty?l.open_qty:undefined} step={key.includes("qty")||key.includes("cost")||key==="gst_rate"?"0.0001":undefined} value={l[key]} onChange={e=>updateLine(l.key,key,e.target.value)} style={{...input,marginTop:3,opacity:!!l.purchase_order_line_id&&key.includes("cost")?0.65:1}}/></label>)}
           <label style={{fontSize:10,color:"#81766A"}}>GST treatment<select value={l.gst_treatment} onChange={e=>updateLine(l.key,"gst_treatment",e.target.value)} style={{...input,marginTop:3}}>{["EXCLUSIVE","INCLUSIVE","EXEMPT","NIL"].map(x=><option key={x}>{x}</option>)}</select></label>
