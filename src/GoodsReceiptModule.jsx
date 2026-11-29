@@ -92,7 +92,7 @@ export default function GoodsReceiptModule() {
   function applyHeaderTotal(){setHeaderValue("invoice_total",computedTotal.toFixed(2));}
 
   function applyExtractedInvoice(data){
-    setHeader(current=>({...current,vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\\n")}));
+    setHeader(current=>({...current,vendor_id:data.vendor_id||current.vendor_id,invoice_number:data.invoice_number||current.invoice_number,invoice_date:data.invoice_date||current.invoice_date,invoice_total:data.invoice_total!==""?String(data.invoice_total):current.invoice_total,notes:[current.notes,data.vendor_name?"OCR supplier: "+data.vendor_name:"","Imported from invoice photo – verify all values"].filter(Boolean).join("\n")}));
     if(data.lines?.length){
       setHeader(current=>({...current,purchase_order_id:""}));
       setLines(data.lines.map(l=>({key:crypto.randomUUID(),purchase_order_line_id:null,item_id:l.item_id,item_name:l.item_name,received_qty:String(l.quantity),purchase_uom:l.unit,base_qty:String(l.quantity),base_uom:l.unit,unit_cost_ex_tax:String(l.unit_rate),gst_rate:String(l.gst_rate),gst_treatment:"EXCLUSIVE",unit_cost_inc_tax:String(l.unit_rate*(1+l.gst_rate/100)),expiry_date:"",batch_number:""})));
@@ -144,7 +144,8 @@ export default function GoodsReceiptModule() {
       <button onClick={load} style={{...btn,background:"#F1EAE0",color:"#262220",display:"inline-flex",gap:6,alignItems:"center"}}><RefreshCw size={13}/>Refresh</button>
     </div>
     {message&&<div role="status" style={{background:"#F1EAE0",borderRadius:6,padding:10,color:"#5C554E",fontSize:12}}>{message}</div>}
-    <InvoicePhotoCapture vendors={vendors} items={items} onApply={applyExtractedInvoice}/>\n    <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
+    <InvoicePhotoCapture vendors={vendors} items={items} onApply={applyExtractedInvoice}/>
+    <div style={{border:"1px solid #DDD3C4",borderRadius:8,padding:13,display:"grid",gap:10}}>
       <div style={{display:"flex",alignItems:"center",gap:7,color:"#262220",fontWeight:700}}><ClipboardPlus size={16}/> New Goods Receipt Draft</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:9}}>
         <label style={{fontSize:11,color:"#5C554E"}}>Link approved PO (optional)<select value={header.purchase_order_id} onChange={e=>selectPurchaseOrder(e.target.value)} style={{...input,marginTop:4}}><option value="">Manual GRN · no PO</option>{purchaseOrders.map(po=><option key={po.id} value={po.id}>{po.po_number} · {po.vendors?.vendor_name} · {po.status}</option>)}</select></label>
