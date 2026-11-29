@@ -3,6 +3,7 @@ import { supabase } from "./supabaseClient.js";
 import StaffAccessManagement from "./StaffAccessManagement.jsx";
 import StoreManagerIndentReview from "./StoreManagerIndentReview.jsx";
 import StockIssueCollection from "./StockIssueCollection.jsx";
+import GoodsReceiptModule from "./GoodsReceiptModule.jsx";
 import { Search, ShoppingCart, PackageSearch, Plus, Minus, RefreshCw, ShieldCheck, LogOut } from "lucide-react";
 
 const OWNER_EMAIL = "saichandgudapati@gmail.com";
@@ -171,6 +172,7 @@ export default function ECommerceModule() {
       </section>
       {message && <div role="status" style={{ background: "#F1EAE0", borderRadius: 6, padding: 11, color: "#5C554E", fontSize: 13 }}>{message}</div>}
       {(session.user?.email || "").toLowerCase() === OWNER_EMAIL && <StaffAccessManagement />}
+      {(session.user?.email || "").toLowerCase() === OWNER_EMAIL && <GoodsReceiptModule />}
       <StoreManagerIndentReview />
       <StockIssueCollection />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10 }}>
