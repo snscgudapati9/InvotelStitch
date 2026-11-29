@@ -121,6 +121,25 @@ export default function ECommerceModule() {
     });
   }
 
+  async function submitIndent() {
+    if (!departmentUser || !departmentId || cartRows.length === 0) return;
+    setSubmitting(true);
+    setMessage("");
+    const { data, error } = await supabase.rpc("submit_department_indent", {
+      p_department_id: departmentId,
+      p_lines: cartRows.map(row => ({ item_id: row.id, quantity: row.quantity })),
+      p_notes: notes.trim() || null
+    });
+    if (error) setMessage("Indent submission failed: " + error.message);
+    else {
+      const result = Array.isArray(data) ? data[0] : data;
+      setCart({});
+      setNotes("");
+      setMessage("Indent " + (result?.indent_number || "submitted") + " sent to the Store Manager for review.");
+    }
+    setSubmitting(false);
+  }
+
   if (!session) return (
     <section style={{ maxWidth: 520, background: "#FFFCF7", border: "1px solid #DDD3C4", borderRadius: 9, padding: 22 }}>
       <div style={{ color: "#9C3B2E", fontSize: 12, letterSpacing: 2, fontWeight: 700 }}>INVOTELSTITCH · SECURE CATALOGUE</div>
@@ -186,7 +205,7 @@ export default function ECommerceModule() {
         </section>
         <aside style={{ background: "#FFFCF7", border: "1px solid #DDD3C4", borderRadius: 9, padding: 15, position: "sticky", top: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#262220", fontWeight: 700, fontSize: 16 }}><ShoppingCart size={18}/> Request Basket <span style={{ marginLeft: "auto", background: "#F1EAE0", borderRadius: 20, padding: "2px 8px", fontSize: 12 }}>{cartCount}</span></div>
-          <div style={{ color: "#81766A", fontSize: 12, margin: "7px 0 12px" }}>Temporary preview only · no indent submitted</div>
+          <div style={{ color: "#81766A", fontSize: 12, margin: "7px 0 12px" }}>{departmentUser ? "Department request · submits to Store Manager" : "Temporary preview only · no indent submitted"}</div>
           {cartRows.length === 0 ? <div style={{ color: "#81766A", fontSize: 13, padding: "18px 0" }}>Add products to prepare a request basket.</div> : (
             <div style={{ display: "grid", gap: 10 }}>
               {cartRows.map(row => <div key={row.id} style={{ borderBottom: "1px solid #EEE6DA", paddingBottom: 8 }}>
@@ -194,11 +213,12 @@ export default function ECommerceModule() {
                 <div style={{ color: "#81766A", fontSize: 12, marginTop: 3 }}>{row.quantity} × {row.unit || "units"}</div>
                 <div style={{ display: "flex", gap: 6, marginTop: 5 }}><button onClick={() => changeQty(row.id,-1)} style={{ ...button, padding: "4px 8px", background: "#F1EAE0" }}>−</button><button onClick={() => changeQty(row.id,1)} style={{ ...button, padding: "4px 8px", background: "#F1EAE0" }}>+</button><button onClick={() => setCart(current => { const next={...current}; delete next[row.id]; return next; })} style={{ ...button, padding: "4px 8px", background: "#F7E9E5", color: "#9C3B2E", marginLeft: "auto" }}>Remove</button></div>
               </div>)}
-              <button onClick={() => setCart({})} style={{ ...button, background: "#F1EAE0", color: "#5C554E" }}>Clear basket</button>
+              {departmentUser && <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Request notes (optional)" style={{ ...field, resize: "vertical" }} />}
+              {departmentUser ? <button disabled={submitting || cartRows.length === 0 || !departmentId} onClick={submitIndent} style={{ ...button, background: "#5C7A5C", color: "#fff" }}>{submitting ? "Submitting…" : "Submit department indent"}</button> : <button onClick={() => setCart({})} style={{ ...button, background: "#F1EAE0", color: "#5C554E" }}>Clear basket</button>}
             </div>
           )}
           <div style={{ marginTop: 14, padding: 10, background: "#F1EAE0", borderRadius: 6, color: "#5C554E", fontSize: 12, lineHeight: 1.55 }}>
-            <b>Next workflow stage</b><br/>Department indent submission is not enabled yet. Current database policies do not permit department staff to create indents. This basket does not write to inventory or create an order.
+            <b>Next workflow stage</b><br/>{departmentUser ? "Submitting creates a department indent for Store Manager review. It does not issue stock or change inventory." : "This is a preview basket. Department requests are submitted by assigned department accounts; review and issue remain with the Store Manager."}
           </div>
         </aside>
       </div>
