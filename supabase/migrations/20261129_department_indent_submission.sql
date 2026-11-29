@@ -62,6 +62,19 @@ grant execute on function private.current_department_id() to authenticated;
 grant execute on function private.department_catalogue_internal() to authenticated;
 grant execute on function private.active_item_unit(uuid) to authenticated;
 
+create or replace function public.get_my_department_id()
+returns uuid
+language sql
+stable
+security invoker
+set search_path = ''
+as $
+  select private.current_department_id();
+$;
+
+revoke all on function public.get_my_department_id() from public, anon;
+grant execute on function public.get_my_department_id() to authenticated;
+
 create or replace function public.get_department_catalogue()
 returns table (
   id uuid,
