@@ -1,5 +1,6 @@
 import ItemMasterCloud from "./ItemMasterCloud.jsx";
 import ECommerceModule from "./ECommerceModule.jsx";
+import POSMenuStagingPreview from "./POSMenuStagingPreview.jsx";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -696,6 +697,7 @@ function IconBtn({ onClick, children, title }) {
 const MODULES = [
   { key: "dashboard", code: "TKT-00", label: "Dashboard", icon: LayoutDashboard },
   { key: "ecommerce", code: "TKT-18", label: "E-Commerce / Supply Store", icon: ShoppingBag },
+  { key: "posmenu", code: "TKT-19", label: "POS Menu Staging", icon: ClipboardList },
   { key: "purchase", code: "TKT-01", label: "Purchase & Vendor Payments", icon: TruckIcon },
   { key: "invoice", code: "TKT-17", label: "Multi-Item Invoice", icon: ClipboardList },
   { key: "itemmaster", code: "TKT-14", label: "Item Master & Price Tracking", icon: ClipboardList },
@@ -719,7 +721,7 @@ const ROLES = ["Owner", "Manager", "Store Manager", "Chef", "Cashier"];
 
 const ROLE_PERMISSIONS = {
   Owner: MODULES.map((m) => m.key),
-  Manager: MODULES.map((m) => m.key).filter((k) => k !== "settings"),
+  Manager: MODULES.map((m) => m.key).filter((k) => !["settings", "posmenu"].includes(k)),
   "Store Manager": ["dashboard", "ecommerce", "purchase", "invoice", "itemmaster", "stock", "indent", "store", "payables", "recurring", "barpurchase", "barstock", "cutlery"],
   Chef: ["dashboard", "ecommerce", "wastage", "indent", "costing", "barcosting", "barwastage"],
   Cashier: ["dashboard", "sales"],
@@ -1888,6 +1890,7 @@ export default function App() {
 
           <div className="px-4 md:px-6 py-4 md:py-5">
             {active === "ecommerce" && <ECommerceModule />}
+            {active === "posmenu" && <POSMenuStagingPreview currentRole={currentRole} />}
             {active === "dashboard" && (
               <Dashboard
                 totalPurchase={totalPurchase} totalOutstanding={totalOutstanding}
