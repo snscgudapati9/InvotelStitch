@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import AuthLogin from "./AuthLogin";
+import AuthPasswordRecovery from "./AuthPasswordRecovery";
 import { AuthProvider, useAuth } from "./AuthProvider";
 
 /**
@@ -8,6 +9,7 @@ import { AuthProvider, useAuth } from "./AuthProvider";
  */
 function AuthFlowPanel() {
   const { user, authStatus, signOut } = useAuth();
+  const [showRecovery, setShowRecovery] = useState(false);
 
   if (authStatus === "loading" || authStatus === "resolving_role") {
     return <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#FAF6EF", color: "#262220" }}>
@@ -15,7 +17,9 @@ function AuthFlowPanel() {
     </main>;
   }
 
-  if (!user) return <AuthLogin />;
+  if (!user) return showRecovery
+    ? <AuthPasswordRecovery onBack={() => setShowRecovery(false)} />
+    : <AuthLogin onForgotPassword={() => setShowRecovery(true)} />;
 
   const labels = {
     unassigned: "Signed in, but no application role is assigned. Access remains blocked.",
