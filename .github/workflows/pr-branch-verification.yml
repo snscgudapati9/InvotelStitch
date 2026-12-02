@@ -34,6 +34,8 @@ jobs:
         run: npm ci
       - name: Run Auth role-resolution unit tests
         run: npm run test:auth-role-resolution
+      - name: Run spreadsheet compatibility tests
+        run: npm run test:spreadsheet-compatibility
       - name: Build production bundle
         run: npm run build
       - name: Preserve reviewed lockfile candidate
