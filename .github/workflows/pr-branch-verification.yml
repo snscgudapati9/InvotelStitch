@@ -4,14 +4,14 @@ on:
   pull_request:
     branches:
       - supplier-invoice-variance-approval-stage14
-    types: [opened, synchronize, reopened, ready_for_review]
+      types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - pos-menu-integration-design-stage15
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -21,7 +21,8 @@ jobs:
       - name: Checkout current PR branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -42,3 +43,15 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
           retention-days: 7
+      - name: Commit regenerated lockfile to same-repository PR branch
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile is already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix: synchronize npm lockfile"
+          git push origin HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}
