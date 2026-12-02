@@ -26,19 +26,27 @@ export default function POSMenuStagingPreview({ currentRole }) {
     setRows([]);
     setFileName(file?.name || "");
     if (!file) return;
-    if (!/\.csv$/i.test(file.name)) {
-      setError("Please select the prepared POS staging CSV file.");
+    const fileError = validatePosCsvFile(file);
+    if (fileError) {
+      setError(fileError);
       return;
     }
     try {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array", raw: false });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const parsed = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
-      if (!parsed.length) {
-        setError("The selected CSV has no data rows.");
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        setError("The selected CSV has no readable worksheet.");
         return;
       }
+      const sheet = workbook.Sheets[firstSheetName];
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+      const matrixError = validatePosCsvMatrix(matrix);
+      if (matrixError) {
+        setError(matrixError);
+        return;
+      }
+      const parsed = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
       setRows(parsed.map((row, index) => ({
         ...row,
         __previewId: index + 1,
