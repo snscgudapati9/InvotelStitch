@@ -43,3 +43,12 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
           retention-days: 7
+      - name: Generate dependency audit report (non-blocking)
+        run: npm audit --json > npm-audit-report.json || true
+      - name: Preserve dependency audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: invotelstitch-stage16q-npm-audit
+          path: npm-audit-report.json
+          if-no-files-found: error
+          retention-days: 7
