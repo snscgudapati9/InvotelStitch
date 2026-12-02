@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { POS_CSV_MAX_BYTES, validatePosCsvFile, validatePosCsvMatrix } from "../src/utils/posCsvSafety.js";
+import { POS_CSV_MAX_BYTES, POS_CSV_MAX_CELL_CHARS, POS_CSV_MAX_COLUMNS, POS_CSV_MAX_ROWS, validateCsvText, validatePosCsvFile, validatePosCsvMatrix } from "../src/utils/posCsvSafety.js";
 
 test("CSV file guard rejects missing, wrong type, empty and oversized files", () => {
   assert.match(validatePosCsvFile(null), /select/i);
@@ -51,4 +51,28 @@ test("row analysis counts formula-like cells and leaves source cell content inta
   assert.equal(row.__formulaCells, 1);
   assert.equal(row.Item, "=1+1");
   assert.equal(source.Item, "=1+1");
+});
+
+test("CSV preflight accepts escaped quotes, quoted commas, multiline fields and BOM", () => {
+  const csv = "\\uFEFFItem,Description\\r\\nTea,\"black, tea\"\\r\\nJuice,\"fresh \"\"orange\"\"\\njuice\"\\r\\n";
+  assert.equal(validateCsvText(csv), "");
+});
+
+test("CSV preflight rejects unmatched quotes, quotes inside unquoted fields and trailing junk", () => {
+  assert.match(validateCsvText('Item,Description\\nTea,"unfinished'), /unmatched quotation/i);
+  assert.match(validateCsvText('Item,Price\\nTea,2"0'), /inside an unquoted field/i);
+  assert.match(validateCsvText('Item,Description\\nTea,"black"junk'), /after a closing quote/i);
+});
+
+test("CSV preflight rejects inconsistent column counts and ignores blank lines", () => {
+  assert.match(validateCsvText("Item,Price\\nTea,20,extra\\n"), /inconsistent number of columns/i);
+  assert.equal(validateCsvText("\\uFEFFItem,Price\\r\\nTea,20\\r\\n\\r\\nCoffee,25\\r\\n"), "");
+});
+
+test("CSV preflight enforces preview limits for columns, cells and rows", () => {
+  const tooManyColumns = Array(POS_CSV_MAX_COLUMNS + 1).fill("h").join(",");
+  assert.match(validateCsvText(tooManyColumns + "\\n" + tooManyColumns), /100-column/i);
+  assert.match(validateCsvText("Item\\n" + "x".repeat(POS_CSV_MAX_CELL_CHARS + 1)), /32 KB/i);
+  const tooManyRows = "Item\\n" + "x\\n".repeat(POS_CSV_MAX_ROWS);
+  assert.match(validateCsvText(tooManyRows), /20,000-row/i);
 });
