@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test:pos-menu-staging": "node scripts/validate-pos-menu-staging.mjs",
     "test:auth-role-resolution": "node --test scripts/test-auth-role-resolution.mjs",
-    "test:spreadsheet-compatibility": "node --test scripts/test-spreadsheet-compatibility.mjs"
+    "test:spreadsheet-compatibility": "node --test scripts/test-spreadsheet-compatibility.mjs",
+    "test:pos-csv-safety": "node --test scripts/test-pos-csv-safety.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
