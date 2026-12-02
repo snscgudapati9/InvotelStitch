@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
+import { validatePosCsvFile, validatePosCsvMatrix } from "./utils/posCsvSafety.js";
 
 const card = { background: "#FFFCF7", border: "1px solid #DDD3C4", borderRadius: 8, padding: 14 };
 const small = { color: "#81766A", fontSize: 11 };
