@@ -1,6 +1,10 @@
 name: InvotelStitch PR branch verification
 
 on:
+  pull_request:
+    branches:
+      - supplier-invoice-variance-stage14
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - pos-menu-integration-design-stage15
