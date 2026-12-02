@@ -6,23 +6,23 @@
 - Rejects unmatched quotation marks, quotes embedded in unquoted fields, and non-whitespace text after a closing quote.
 - Rejects inconsistent column counts, more than 100 columns, cells over 32 KiB, and files over 20,000 parsed rows.
 - Keeps the existing 10 MiB file-size guard and matrix header/data checks.
-- The preview reads local file text and validates it before passing the text to SheetJS. No upload or database write is introduced.
-- Added a dedicated GitHub Actions workflow to run `npm run test:pos-csv-safety` and `npm run build`.
+- Preview reads local file text and validates it before SheetJS parsing. No upload or database write is introduced.
 
-## Verification
-- First dedicated Actions run `46920863688` failed in the new test suite: 7 passed, 3 failed. The CI log exposed incorrectly escaped test fixture strings (literal backslash sequences instead of real CSV line endings/BOM), not a production parser regression.
-- Corrected the fixtures in commit `c4827d65647159f4da5936bea646c9345245bd08`.
-- Re-ran the corrected test logic locally in Node.js v22: 10 passed, 0 failed.
-- A successful dedicated Actions run for the corrected commit has not yet been confirmed. The prior failing workflow did not reach the build step.
+## CI evidence and correction
+- Dedicated workflow: `.github/workflows/pos-csv-safety.yml`, running `npm ci`, `npm run test:pos-csv-safety`, and `npm run build`.
+- First dedicated Actions run `46920863688` failed: 7 passed, 3 failed. The log exposed escaped test fixture strings which represented literal slash sequences rather than actual BOM/line endings. The build step was skipped.
+- Corrected fixtures committed as `c4827d65647159f4da5936bea646c9345245bd08`.
+- Re-executed exact committed helper/test contents locally using Node.js: 10 passed, 0 failed.
+- A successful GitHub Actions run for the corrected fixture commit has not yet been confirmed. This documentation update is intended to trigger a fresh branch push workflow; its result must be checked separately.
 - No real browser upload/download automation was executed.
-- The exact 420-row POS fixture remains unavailable, so no real menu file has been validated.
+- Exact 420-row POS fixture remains unavailable.
 
 ## Limits and safety
-- This is a strict comma-delimited CSV structural preflight, followed by SheetJS parsing. A supplier file using a different delimiter must be reviewed rather than assumed valid.
-- The 100-column, 32 KiB cell, 20,000-row, and 10 MiB limits are preview safeguards, not universal CSV format limits.
-- Formula-like values remain review flags only; this stage does not sanitize or export them.
-- Owner visibility remains client-side only and is not a security boundary.
-- Production data, Supabase schema/RLS, POS menu import/activation, payments, inventory, and production deployment remain untouched.
+- Strict comma-delimited structural preflight followed by SheetJS parsing; other delimiters require review.
+- Limits (10 MiB, 20,000 rows, 100 columns, 32 KiB/cell) are preview safeguards, not universal CSV limits.
+- Formula-like values are review flags only; no export/sanitization workflow is implemented.
+- Owner visibility is client-side only, not an authorization boundary.
+- Production data, Supabase schema/RLS, POS import/activation, payments, inventory, and production deployment remain untouched.
 
 ## Gate
-Stage 16AD local unit tests pass. Corrected-commit Actions confirmation, browser E2E, real 420-row fixture review, export sanitization, dependency remediation, and owner approval remain open. Keep PR #15 draft and do not merge or activate menu rows.
+Local tests pass. Fresh dedicated CI confirmation, browser E2E, real fixture review, export sanitization, dependency remediation, and owner approval remain open. Keep PR #15 draft and do not merge or activate menu rows.
