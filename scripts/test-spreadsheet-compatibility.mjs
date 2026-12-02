@@ -28,8 +28,8 @@ test("uploaded array-buffer workbook parses with the current staging options", (
   const parsed = XLSX.utils.sheet_to_json(firstSheet, { defval: "", raw: false });
 
   assert.deepEqual(parsed, [
-    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: false },
-    { "Item Name": "Filter Coffee", "GST Rate": "", Active: true }
+    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: "FALSE" },
+    { "Item Name": "Filter Coffee", "GST Rate": "", Active: "TRUE" }
   ]);
 });
 
