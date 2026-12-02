@@ -13,8 +13,8 @@ test("official SheetJS exposes the upload and export APIs used by InvotelStitch"
 
 test("uploaded array-buffer workbook parses with the current staging options", () => {
   const sourceRows = [
-    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: false },
-    { "Item Name": "Filter Coffee", "GST Rate": "", Active: true }
+    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: "FALSE" },
+    { "Item Name": "Filter Coffee", "GST Rate": "", Active: "TRUE" }
   ];
   const sourceSheet = XLSX.utils.json_to_sheet(sourceRows);
   const sourceBook = XLSX.utils.book_new();
