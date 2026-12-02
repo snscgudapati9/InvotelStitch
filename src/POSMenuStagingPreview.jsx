@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { analyzePosMenuRows, validatePosCsvFile, validatePosCsvMatrix } from "./utils/posCsvSafety.js";
+import { analyzePosMenuRows, validateCsvText, validatePosCsvFile, validatePosCsvMatrix } from "./utils/posCsvSafety.js";
 
 const card = { background: "#FFFCF7", border: "1px solid #DDD3C4", borderRadius: 8, padding: 14 };
 const small = { color: "#81766A", fontSize: 11 };
@@ -32,8 +32,13 @@ export default function POSMenuStagingPreview({ currentRole }) {
       return;
     }
     try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: "array", raw: false });
+      const csvText = await file.text();
+      const textError = validateCsvText(csvText);
+      if (textError) {
+        setError(textError);
+        return;
+      }
+      const workbook = XLSX.read(csvText, { type: "string", raw: false });
       const firstSheetName = workbook.SheetNames[0];
       if (!firstSheetName) {
         setError("The selected CSV has no readable worksheet.");
