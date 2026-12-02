@@ -6,14 +6,18 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:pos-menu-staging": "node scripts/validate-pos-menu-staging.mjs",
+    "test:auth-role-resolution": "node --test scripts/test-auth-role-resolution.mjs",
+    "test:spreadsheet-compatibility": "node --test scripts/test-spreadsheet-compatibility.mjs",
+    "test:pos-csv-safety": "node --test scripts/test-pos-csv-safety.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.12.7",
     "lucide-react": "^0.383.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",
     "@supabase/supabase-js": "^2.86.0"
