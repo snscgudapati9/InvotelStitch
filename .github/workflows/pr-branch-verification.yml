@@ -1,0 +1,40 @@
+name: InvotelStitch PR branch verification
+
+on:
+  push:
+    branches:
+      - pos-menu-integration-design-stage15
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout current PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Regenerate lockfile in runner workspace
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install from regenerated lockfile
+        run: npm ci
+      - name: Run Auth role-resolution unit tests
+        run: npm run test:auth-role-resolution
+      - name: Build production bundle
+        run: npm run build
+      - name: Preserve reviewed lockfile candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: invotelstitch-stage16i-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
