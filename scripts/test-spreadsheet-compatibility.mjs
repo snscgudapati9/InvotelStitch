@@ -13,8 +13,8 @@ test("official SheetJS exposes the upload and export APIs used by InvotelStitch"
 
 test("uploaded array-buffer workbook parses with the current staging options", () => {
   const sourceRows = [
-    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: "FALSE" },
-    { "Item Name": "Filter Coffee", "GST Rate": "", Active: "TRUE" }
+    { "Item Name": "Paneer Tikka", "GST Rate": "5%", Active: false },
+    { "Item Name": "Filter Coffee", "GST Rate": "", Active: true }
   ];
   const sourceSheet = XLSX.utils.json_to_sheet(sourceRows);
   const sourceBook = XLSX.utils.book_new();
@@ -45,7 +45,10 @@ test("report export preserves row order, column order and text values in an XLSX
   const output = XLSX.utils.sheet_to_json(report, { defval: "", raw: false });
 
   assert.deepEqual(reopened.SheetNames, ["Report"]);
-  assert.deepEqual(output, [\n    { Item: "=not-a-formula", Quantity: "2", Department: "Kitchen" },\n    { Item: "Coffee", Quantity: "1", Department: "Bar" }\n  ]);
+  assert.deepEqual(output, [
+    { Item: "=not-a-formula", Quantity: "2", Department: "Kitchen" },
+    { Item: "Coffee", Quantity: "1", Department: "Bar" }
+  ]);
   assert.equal(report.A2.t, "s");
   assert.equal(report.A2.f, undefined);
 });
